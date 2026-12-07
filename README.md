@@ -14,10 +14,14 @@ It is a static site with no build step, served by GitHub Pages at `https://<user
   Each lesson has grammar notes, vocabulary in Arabic script + transliteration + English, and a dialogue.
 - **Illustrated conversations**: every dialogue plays out in a drawn scene (café, street, market, pharmacy, Nile…)
   with animated characters and speech bubbles. *Your turn* mode lets you play one character and pick what they say.
-- **Egyptian voice** for every word and dialogue line. With a free Gemini key, Gemini's text-to-speech speaks with a
-  Cairo accent and gives each character their own voice (clips are cached in the browser so each is made once).
-  Without a key, or when the free limit runs out, the device's best Arabic voice is used; Egyptian ones
-  ("Salma"/"Shakir" in Microsoft Edge, "Hoda" on Windows) are picked first, and a voice can be chosen in Settings.
+- **Talk practice** (no AI, no key): 8 branching conversations — ordering at an ahwa, a taxi ride, meeting a friend,
+  haggling in Khan el-Khalili, the pharmacy, renting a flat, catching up with a friend, a job interview. The character
+  speaks, you pick a reply, and the story follows your choice; wrong replies show a hint. Lines match the learner's
+  gender (*3aayiz/3ayza*, *inta/inti*), and you get stars, points and a list of the phrases you used.
+- **Egyptian voices**: every word, dialogue line and Talk line is recorded ahead of time with Microsoft's Egyptian neural
+  voices, Shakir (male) and Salma (female), so it plays instantly with no key. Women characters use Salma, men Shakir.
+  Text with no recording (the AI tutor's replies) uses Gemini's Cairo-accent text-to-speech if a free Gemini key is set,
+  otherwise the device's best Arabic voice.
 - **Quizzes**: meaning, "say it in Masri" and listening questions. Score 70% to complete a lesson.
 - **Flashcards** with spaced repetition: words from finished quizzes come back for review on a schedule.
 - **AI tutor**, powered by Google Gemini (free) or Claude: free conversation with Ustaz Karim, 14 illustrated role-plays from beginner to
@@ -47,7 +51,14 @@ The tutor's behaviour is in `buildSystemPrompt` in `tutor.js`; the Claude model 
 - `lessons.js`: all lesson content and role-play scenarios. Add a lesson by adding an entry to `LESSONS`.
 - `scenes.js`: the SVG scene backdrops and characters, and which scene and characters each lesson dialogue uses
 - `tutor.js`: the Gemini and Claude calls and the tutor's prompt
-- `audio.js`: speech (Gemini text-to-speech with a Cairo accent, or device voices)
+- `conversations.js`: the Talk practice scripts. `{m|f}` in a line picks the form for a male or female learner.
+- `audio.js`: speech (recorded clips first, then Gemini text-to-speech, then device voices)
+- `audiokey.js`: names each recorded clip by a hash of its text (`audio/<voice>/<key>.mp3`)
+- `tools/list-texts.mjs`, `tools/generate-audio.py`: list every spoken text and record it with
+  [edge-tts](https://github.com/rany2/edge-tts). The *Record Egyptian audio* GitHub Action runs them whenever the
+  lessons or conversations change and commits the new clips to `audio/` (only missing clips are recorded).
+  To run it by hand: `pip install edge-tts`, `node tools/list-texts.mjs > texts.json`, `python tools/generate-audio.py texts.json`.
+  edge-tts uses the voice service behind Microsoft Edge's Read Aloud, which is free but not an official API.
 - `vendor/anthropic-sdk.js`: the Anthropic TypeScript SDK bundled for the browser. Rebuild with
   `npm i @anthropic-ai/sdk esbuild` and
   `npx esbuild tools/anthropic-entry.js --bundle --format=esm --platform=browser --minify --outfile=vendor/anthropic-sdk.js`.

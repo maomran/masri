@@ -1,7 +1,8 @@
 import { UNITS, LESSONS, SCENARIOS } from './lessons.js';
 import { buildSystemPrompt, tutorTurn, friendlyError, testGemini, cleanModelName } from './tutor.js';
 import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
-import { configureAudio, say, stopAudio, testVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
+import { CONVERSATIONS, forGender } from './conversations.js';
+import { configureAudio, say, stopAudio, preload, testVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
 
 // ---------- Storage ----------
 const STORE_KEY = 'masri-v1';
@@ -10,8 +11,9 @@ const defaults = {
   srs: {},               // wordKey -> { box: 1..5, due: timestamp }
   xp: 0,
   streak: { count: 0, last: null },
+  talks: {},             // conversationId -> { stars: 1..3 }
   // provider: 'gemini' (free tier) or 'claude'. apiKey is the Claude key.
-  settings: { provider: 'gemini', geminiKey: '', geminiModel: '', voiceSource: 'auto', deviceVoice: '', apiKey: '', level: 'beginner', showScript: true, rate: 0.85 },
+  settings: { provider: 'gemini', geminiKey: '', geminiModel: '', voiceSource: 'auto', deviceVoice: '', apiKey: '', level: 'beginner', showScript: true, rate: 0.85, gender: '' },
 };
 let state = load();
 
@@ -71,7 +73,7 @@ configureAudio(() => state.settings, toast);
 // Plays Arabic text. `who` is a character id from scenes.js (default: Ustaz Karim).
 function speak(text, who = 'karim', btn = null) {
   btn?.classList.add('loading');
-  return say(text, { voice: CAST[who]?.voice, onStart: () => btn?.classList.remove('loading') })
+  return say(text, { voice: CAST[who]?.voice, gender: CAST[who]?.g, onStart: () => btn?.classList.remove('loading') })
     .finally(() => btn?.classList.remove('loading'));
 }
 // Arabic-script words usually come out of TTS better than the slash-variants.
@@ -88,18 +90,20 @@ const routes = [
   [/^#\/lesson\/([\w-]+)$/, (m) => renderLesson(m[1])],
   [/^#\/quiz\/([\w-]+)$/, (m) => renderQuiz(m[1])],
   [/^#\/review$/, renderReview],
+  [/^#\/talk(?:\/([\w-]+))?$/, (m) => renderTalk(m[1])],
   [/^#\/tutor(?:\/([\w-]+)(?:\/([\w-]+))?)?$/, (m) => renderTutor(m[1], m[2])],
   [/^#\/settings$/, renderSettings],
 ];
 
 function route() {
   if (abortCtl) { abortCtl.abort(); abortCtl = null; }
+  if (talk) { talk.token++; talk = null; stopAudio(); }
   const hash = location.hash || '#/';
   for (const [re, fn] of routes) {
     const m = hash.match(re);
     if (m) { fn(m); break; }
   }
-  const tab = hash.startsWith('#/review') ? 'review' : hash.startsWith('#/tutor') ? 'tutor' : hash.startsWith('#/settings') ? 'settings' : 'learn';
+  const tab = hash.startsWith('#/talk') ? 'talk' : hash.startsWith('#/review') ? 'review' : hash.startsWith('#/tutor') ? 'tutor' : hash.startsWith('#/settings') ? 'settings' : 'learn';
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   $view.focus({ preventScroll: true });
@@ -117,14 +121,14 @@ function renderHome() {
     <section class="hero">
       <div>
         <h1>Ahlan! <span class="ar-inline">أهلاً</span></h1>
-        <p>Learn the Arabic of Cairo, step by step — then practise speaking with your AI tutor.</p>
+        <p>Learn the Arabic of Cairo, step by step — then practise real conversations with Egyptians.</p>
       </div>
       <div class="ring" style="--p:${pct}"><span>${done}/${LESSONS.length}</span><small>lessons</small></div>
     </section>
     <div class="quick">
       ${next ? `<a class="card quick-card" href="#/lesson/${next.id}"><span class="qi">${next.icon}</span><div><small>${done ? 'Continue' : 'Start here'}</small><b>${esc(next.title)}</b></div></a>` : `<div class="card quick-card"><span class="qi">🏆</span><div><small>All lessons done!</small><b>Mabrook! مبروك</b></div></div>`}
       <a class="card quick-card" href="#/review"><span class="qi">🃏</span><div><small>Flashcards</small><b>${due ? `${due} due` : 'Review'}</b></div></a>
-      <a class="card quick-card" href="#/tutor"><span class="qi">💬</span><div><small>Conversation</small><b>Talk to Ustaz Karim</b></div></a>
+      <a class="card quick-card" href="#/talk"><span class="qi">🗣️</span><div><small>Speak</small><b>Practice conversations</b></div></a>
     </div>`;
 
   for (const unit of UNITS) {
@@ -367,6 +371,224 @@ function mountStage(root, l) {
     root.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }));
   show(-1);
+}
+
+// ---------- Practice conversations (scripted, no AI) ----------
+let talk = null; // the conversation being played
+
+const youId = () => (state.settings.gender === 'f' ? 'youf' : 'you');
+const starsOf = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
+
+function genderPicker(after) {
+  return `<div class="card gender-pick">
+      <b>Are you speaking as a man or a woman?</b>
+      <p class="muted">Egyptian Arabic changes some words for the person you're talking to: <i>3aayiz</i> / <i>3aayza</i> (I want), <i>inta</i> / <i>inti</i> (you). Your lines and the characters' replies will match.</p>
+      <div class="row">
+        <button class="btn primary" data-g="m" data-after="${after}">🧔 Man</button>
+        <button class="btn primary" data-g="f" data-after="${after}">👩 Woman</button>
+      </div>
+    </div>`;
+}
+function wireGenderPicker(onPick) {
+  $view.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => {
+    state.settings.gender = b.dataset.g;
+    save();
+    onPick();
+  }));
+}
+
+function renderTalk(id) {
+  if (id) return playTalk(id);
+  const g = state.settings.gender;
+  $view.innerHTML = `
+    <div class="section-head"><h1>Practice conversations</h1>
+      ${g ? `<button class="btn ghost small" id="switchG">${g === 'f' ? '👩 Speaking as a woman' : '🧔 Speaking as a man'} · change</button>` : ''}
+    </div>
+    <p class="muted">Real situations with Egyptian voices. They speak, you pick what to say back — no typing, no waiting, works offline. For free chat, try the <a href="#/tutor">AI Tutor</a>.</p>
+    ${g ? '' : genderPicker('')}
+    ${['Beginner', 'Intermediate', 'Advanced'].map((lv) => {
+      const list = CONVERSATIONS.filter((c) => c.level === lv);
+      if (!list.length) return '';
+      return `<h2><span class="lvl lvl-${lv.toLowerCase()}">${lv}</span></h2>
+      <div class="grid scen-grid">
+        ${list.map((c) => {
+          const best = state.talks?.[c.id]?.stars;
+          return `<a class="card scen" href="#/talk/${c.id}">
+            <div class="thumb">${sceneSVG(c.scene)}${avatar(c.npc)}</div>
+            <b>${c.icon} ${esc(c.title)}</b><small>with ${esc(CAST[c.npc].name)}${best ? ` · <span class="stars">${starsOf(best)}</span>` : ''}</small></a>`;
+        }).join('')}
+      </div>`;
+    }).join('')}`;
+  wireGenderPicker(() => renderTalk());
+  document.getElementById('switchG')?.addEventListener('click', () => {
+    state.settings.gender = state.settings.gender === 'f' ? 'm' : 'f';
+    save();
+    renderTalk();
+  });
+}
+
+function playTalk(id) {
+  const c = CONVERSATIONS.find((x) => x.id === id);
+  if (!c) { location.hash = '#/talk'; return; }
+  if (!state.settings.gender) {
+    $view.innerHTML = `<a class="back" href="#/talk">← Conversations</a><h1>${c.icon} ${esc(c.title)}</h1>${genderPicker(id)}`;
+    wireGenderPicker(() => playTalk(id));
+    return;
+  }
+  const g = state.settings.gender;
+  const me = youId();
+  const L = (line) => line.map((x) => forGender(x, g)); // [ar, tr, en] for this learner
+  talk = { c, node: 'start', mistakes: 0, log: [], showEn: state.settings.level !== 'advanced', token: 0, said: [] };
+  const t = talk;
+
+  $view.innerHTML = `
+    <a class="back" href="#/talk">← Conversations</a>
+    <div class="section-head"><h1>${c.icon} ${esc(c.title)}</h1><span class="lvl lvl-${c.level.toLowerCase()}">${c.level}</span></div>
+    <p class="muted">${esc(c.intro)}</p>
+    <div class="stage">
+      ${sceneSVG(c.scene)}
+      <div class="actor left">${avatar(c.npc)}<span class="tag">${esc(CAST[c.npc].name)}</span></div>
+      <div class="actor right">${avatar(me)}<span class="tag">You</span></div>
+      <div class="speech hidden" id="speech"></div>
+    </div>
+    <div class="talk-hint" id="hint" hidden></div>
+    <div class="stage-options" id="opts"></div>
+    <div class="stage-controls">
+      <button class="icon-btn" id="tRestart" title="Start again">⏮</button>
+      <button class="icon-btn" id="tSay" title="Hear it again">🔊</button>
+      <label class="switch"><input type="checkbox" id="tEn" ${t.showEn ? 'checked' : ''}> English</label>
+    </div>
+    <details class="talk-log-wrap" open><summary>Transcript</summary><div class="talk-log" id="log"></div></details>`;
+
+  const $speech = document.getElementById('speech');
+  const $opts = document.getElementById('opts');
+  const $hint = document.getElementById('hint');
+  const $log = document.getElementById('log');
+  const actors = { npc: $view.querySelector('.actor.left'), me: $view.querySelector('.actor.right') };
+  let lastSaid = null; // [text, who] for the 🔊 button
+
+  const lineHTML = ([ar, tr, en]) => `
+    ${state.settings.showScript ? `<span class="ar" dir="rtl" lang="ar">${esc(ar)}</span>` : ''}
+    <span class="tr">${esc(tr)}</span>
+    ${t.showEn ? `<span class="en">${esc(en)}</span>` : ''}`;
+
+  function setSpeaker(who) {
+    actors.npc.classList.toggle('talking', who === 'npc');
+    actors.me.classList.toggle('talking', who === 'me');
+    actors.npc.classList.toggle('dim', who === 'me');
+    actors.me.classList.toggle('dim', who === 'npc');
+  }
+  function bubble(who, line) {
+    $speech.className = `speech ${who === 'npc' ? 'left' : 'right'}`;
+    $speech.innerHTML = lineHTML(line);
+  }
+  function logLine(who, line) {
+    t.log.push({ who, line });
+    renderLog();
+  }
+  function renderLog() {
+    $log.innerHTML = t.log.map(({ who, line }) => `
+      <div class="talk-line ${who}">
+        <button class="say" data-say="${esc(line[0])}" data-who="${who === 'npc' ? c.npc : me}" aria-label="Listen">🔊</button>
+        <div><b>${who === 'npc' ? esc(CAST[c.npc].name) : 'You'}</b>
+          ${state.settings.showScript ? `<span class="ar" dir="rtl" lang="ar">${esc(line[0])}</span>` : ''}
+          <span class="tr">${esc(line[1])}</span>${t.showEn ? `<span class="en">${esc(line[2])}</span>` : ''}</div>
+      </div>`).join('');
+  }
+  function speakAs(who, line, done) {
+    const id = who === 'npc' ? c.npc : me;
+    lastSaid = [line[0], id];
+    setSpeaker(who);
+    const token = t.token;
+    speak(line[0], id).then(() => { if (token === t.token && t === talk) done?.(); });
+  }
+
+  function showNode(key) {
+    t.node = key;
+    const node = c.nodes[key];
+    const npcLine = L(node.npc);
+    $opts.innerHTML = '';
+    $hint.hidden = true;
+    bubble('npc', npcLine);
+    logLine('npc', npcLine);
+    // Fetch the learner's possible replies while the character talks.
+    (node.replies || []).forEach((r) => preload(forGender(r.say[0], g), CAST[me].g));
+    speakAs('npc', npcLine, () => (node.end ? finish() : showReplies(node)));
+    if (!node.end) setTimeout(() => { if (t.node === key && !$opts.innerHTML && t === talk) showReplies(node); }, 400);
+  }
+
+  function showReplies(node) {
+    if ($opts.innerHTML) return;
+    const replies = shuffle(node.replies);
+    replies.forEach((r) => { if (r.next) preload(forGender(c.nodes[r.next].npc[0], g), CAST[c.npc].g); });
+    $opts.innerHTML = `<p class="hint">What do you say?</p>` + replies.map((r, k) => {
+      const [ar, tr, en] = L(r.say);
+      return `<button class="opt" data-k="${k}">
+        <span class="tr">${esc(tr)}</span>
+        ${state.settings.showScript ? `<span class="ar small" dir="rtl" lang="ar">${esc(ar)}</span>` : ''}
+        ${t.showEn ? `<span class="en small">${esc(en)}</span>` : ''}
+      </button>`;
+    }).join('');
+    $opts.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => {
+      const r = replies[Number(b.dataset.k)];
+      const line = L(r.say);
+      if (r.bad) {
+        t.mistakes++;
+        b.classList.add('wrong');
+        b.disabled = true;
+        $hint.hidden = false;
+        $hint.innerHTML = `💡 ${esc(forGender(r.bad, g))}`;
+        return;
+      }
+      b.classList.add('right');
+      $opts.querySelectorAll('.opt').forEach((x) => { x.disabled = true; });
+      $hint.hidden = true;
+      t.said.push(line);
+      bubble('me', line);
+      logLine('me', line);
+      speakAs('me', line, () => { $opts.innerHTML = ''; showNode(r.next); });
+    }));
+  }
+
+  function finish() {
+    setSpeaker(null);
+    const stars = t.mistakes === 0 ? 3 : t.mistakes <= 2 ? 2 : 1;
+    const prev = state.talks?.[c.id]?.stars || 0;
+    state.talks = { ...(state.talks || {}), [c.id]: { stars: Math.max(prev, stars) } };
+    addXp(10 + stars * 5);
+    const others = CONVERSATIONS.filter((x) => x.id !== c.id && !state.talks[x.id]).slice(0, 2);
+    $opts.innerHTML = `
+      <div class="card result talk-end">
+        <div class="stars big">${starsOf(stars)}</div>
+        <b>${stars === 3 ? 'Mumtaaz! ممتاز' : stars === 2 ? 'Shaater! شاطر' : 'Kwayyis! كويس'}</b>
+        <p class="muted">${t.mistakes ? `${t.mistakes} slip${t.mistakes > 1 ? 's' : ''} along the way` : 'No mistakes!'} · +${10 + stars * 5} points</p>
+        <h3>Phrases you used</h3>
+        <ul class="missed">${t.said.map((l) => `<li><button class="say" data-say="${esc(l[0])}" data-who="${me}">🔊</button><b>${esc(l[1])}</b><span>${esc(l[2])}</span></li>`).join('')}</ul>
+        <div class="actions">
+          <button class="btn" id="tAgain">↻ Try another path</button>
+          ${others.map((x) => `<a class="btn primary" href="#/talk/${x.id}">${x.icon} ${esc(x.title)}</a>`).join('')}
+          <a class="btn ghost" href="#/tutor">💬 Free chat with the AI tutor</a>
+        </div>
+      </div>`;
+    document.getElementById('tAgain').addEventListener('click', () => playTalk(id));
+  }
+
+  document.getElementById('tRestart').addEventListener('click', () => { stopAudio(); t.token++; playTalk(id); });
+  document.getElementById('tSay').addEventListener('click', () => { if (lastSaid) speak(lastSaid[0], lastSaid[1]); });
+  document.getElementById('tEn').addEventListener('change', (e) => {
+    t.showEn = e.target.checked;
+    renderLog();
+    const node = c.nodes[t.node];
+    if ($opts.querySelector('.opt:not([disabled])')) { $opts.innerHTML = ''; showReplies(node); }
+    const last = t.log[t.log.length - 1];
+    if (last) bubble(last.who, last.line);
+  });
+
+  preload(forGender(c.nodes.start.npc[0], g), CAST[c.npc].g);
+  $speech.className = 'speech center';
+  $speech.innerHTML = `<b>▶ Ready?</b><small>${esc(CAST[c.npc].name)} speaks first</small>`;
+  $opts.innerHTML = '<button class="btn primary big-start" id="tStart">▶ Start the conversation</button>';
+  document.getElementById('tStart').addEventListener('click', () => { $opts.innerHTML = ''; showNode('start'); });
 }
 
 // ---------- Quiz ----------
@@ -647,7 +869,7 @@ function renderKeySetup() {
       <p class="muted">${p.note} Your key is saved only in this browser and sent only to ${p.company}.</p>
       <p class="muted">The lessons, conversations, quizzes and flashcards work without a key.</p>
     </div>`;
-  $view.querySelectorAll('.provider-pick .seg').forEach((b) => b.addEventListener('click', () => {
+  $view.querySelectorAll('.provider-pick .seg[data-p]').forEach((b) => b.addEventListener('click', () => {
     state.settings.provider = b.dataset.p;
     save();
     renderTutor();
@@ -886,13 +1108,20 @@ function renderSettings() {
 
       <label class="switch"><input type="checkbox" id="showScript" ${s.showScript ? 'checked' : ''}> Show Arabic script in lessons</label>
 
+      <label>You speak as</label>
+      <div class="provider-pick" id="genderPick">
+        <button class="seg ${s.gender === 'm' ? 'active' : ''}" data-gp="m">🧔 A man</button>
+        <button class="seg ${s.gender === 'f' ? 'active' : ''}" data-gp="f">👩 A woman</button>
+      </div>
+      <p class="muted">Used in Talk practice, where some words change: <i>3aayiz / 3aayza</i>, <i>inta / inti</i>.</p>
+
       <label>Voice</label>
       <div class="provider-pick" id="voicePick">
-        <button class="seg ${s.voiceSource !== 'device' ? 'active' : ''}" data-v="auto">🇪🇬 Egyptian AI voice</button>
+        <button class="seg ${s.voiceSource !== 'device' ? 'active' : ''}" data-v="auto">🇪🇬 Egyptian voices</button>
         <button class="seg ${s.voiceSource === 'device' ? 'active' : ''}" data-v="device">📱 Device voice</button>
       </div>
       <p class="muted">${s.voiceSource !== 'device'
-        ? (s.geminiKey ? 'Uses your free Gemini key to speak with a Cairo accent, with a different voice for each character. Clips are saved so each one is only made once. If the free limit runs out, the device voice is used.' : 'Needs a free Gemini key (add it above). Until then the device voice is used.')
+        ? `Lessons and Talk practice use recordings of Microsoft's Egyptian voices, Shakir and Salma: instant and free, no key needed. The AI tutor's replies ${s.geminiKey ? 'are read with your Gemini key in a Cairo accent' : 'use the device voice (or a Cairo-accent AI voice if you add a free Gemini key)'}.`
         : 'Uses a voice installed on this device. Few devices have an Egyptian one: Microsoft Edge offers "Salma" and "Shakir (Egypt)", and Windows has "Hoda".'}</p>
       <select id="deviceVoice" aria-label="Device voice">
         <option value="">Automatic (best available)</option>
@@ -915,7 +1144,7 @@ function renderSettings() {
       <p class="muted"><b>2</b> = ء / ق (glottal stop) · <b>3</b> = ع · <b>7</b> = ح · <b>kh</b> = خ · <b>gh</b> = غ · <b>sh</b> = ش · doubled vowels (aa, ee, oo) are long. Capital S, T, D mark the "heavy" letters ص ط ض.</p>
     </div>`;
 
-  $view.querySelectorAll('.provider-pick .seg').forEach((b) => b.addEventListener('click', () => {
+  $view.querySelectorAll('.provider-pick .seg[data-p]').forEach((b) => b.addEventListener('click', () => {
     state.settings.provider = b.dataset.p; save(); toast(`AI tutor: ${PROVIDERS[b.dataset.p].name}`); renderSettings();
   }));
   $view.querySelectorAll('.keyForm').forEach((f) => f.addEventListener('submit', (e) => {
@@ -929,6 +1158,7 @@ function renderSettings() {
   $view.querySelectorAll('.clearKey').forEach((b) => b.addEventListener('click', () => {
     state.settings[PROVIDERS[b.dataset.p].keyField] = ''; save(); toast('Key removed'); renderSettings();
   }));
+  $view.querySelectorAll('#genderPick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.gender = b.dataset.gp; save(); renderSettings(); }));
   $view.querySelectorAll('#voicePick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.voiceSource = b.dataset.v; save(); renderSettings(); }));
   document.getElementById('deviceVoice').addEventListener('change', (e) => { state.settings.deviceVoice = e.target.value; save(); renderSettings(); });
   document.getElementById('testGemini')?.addEventListener('click', async (e) => {

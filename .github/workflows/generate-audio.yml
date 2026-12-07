@@ -1,0 +1,47 @@
+name: Record Egyptian audio
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - lessons.js
+      - conversations.js
+      - scenes.js
+      - audiokey.js
+      - tools/**
+      - .github/workflows/generate-audio.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: generate-audio
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "edge-tts>=7,<8"
+      - run: node tools/list-texts.mjs > "$RUNNER_TEMP/texts.json"
+      - run: python tools/generate-audio.py "$RUNNER_TEMP/texts.json"
+      - name: Commit the clips
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add audio
+          if git diff --cached --quiet; then echo "No audio changes"; exit 0; fi
+          git commit -m "Record Egyptian audio clips"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

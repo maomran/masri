@@ -1,5 +1,10 @@
-// Speech for the app: an Egyptian-accented AI voice from Gemini's text-to-speech
-// (using the learner's free Gemini key), or the best Arabic voice the device has.
+// Speech for the app, best first:
+// 1. Recorded clips of Microsoft's Egyptian voices (Shakir and Salma), made by
+//    tools/generate-audio.py: instant, free, and work offline once loaded.
+// 2. Gemini text-to-speech with the learner's free key, for text with no clip
+//    (the AI tutor's replies).
+// 3. The best Arabic voice the device has.
+import { audioKey } from './audiokey.js';
 
 let getSettings = () => ({});
 let notify = () => {};
@@ -35,6 +40,45 @@ export const isEgyptianVoice = (v) => score(v) >= 60;
 export function chosenDeviceVoice() {
   const want = getSettings().deviceVoice;
   return (want && voices.find((v) => v.voiceURI === want)) || deviceVoices()[0] || null;
+}
+
+// ---------- Recorded clips ----------
+let manifest = null;
+function loadManifest() {
+  manifest ??= fetch('audio/manifest.json')
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((m) => Object.fromEntries(Object.entries(m).map(([v, keys]) => [v, new Set(keys)])))
+    .catch(() => ({}));
+  return manifest;
+}
+loadManifest();
+
+// The clip for this text, in the wanted voice if there is one, else the other.
+async function recordedUrl(text, gender) {
+  const m = await loadManifest();
+  const key = audioKey(text);
+  const order = gender === 'f' ? ['salma', 'shakir'] : ['shakir', 'salma'];
+  const v = order.find((name) => m[name]?.has(key));
+  return v ? `audio/${v}/${key}.mp3` : null;
+}
+export async function hasRecording(text) {
+  return !!(await recordedUrl(text));
+}
+
+const clips = new Map();
+async function recordedClip(url) {
+  if (!clips.has(url)) {
+    clips.set(url, fetch(url).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.blob();
+    }).catch((err) => { clips.delete(url); throw err; }));
+  }
+  return clips.get(url);
+}
+// Fetches clips ahead of time so the next line plays without a wait.
+export async function preload(text, gender) {
+  const url = await recordedUrl(text, gender);
+  if (url) recordedClip(url).catch(() => {});
 }
 
 // ---------- Gemini text-to-speech ----------
@@ -141,7 +185,7 @@ for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) {
   document.addEventListener(ev, unlockAudio, { capture: true, passive: true });
 }
 
-async function playBlob(blob) {
+async function playBlob(blob, speed = 1) {
   unlockAudio();
   if (!ctx) throw new Error('Web Audio not supported');
   const data = await blob.arrayBuffer();
@@ -153,6 +197,7 @@ async function playBlob(blob) {
   return new Promise((resolve) => {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
+    src.playbackRate.value = speed;
     src.connect(ctx.destination);
     const done = () => resolve();
     src.onended = done;
@@ -184,12 +229,29 @@ function playDevice(text, rate) {
 }
 
 // Speaks Arabic text; resolves when it has finished (or failed).
-// opts.voice: a Gemini voice name for the speaker; opts.onStart: called when sound starts.
-export async function say(text, { voice = 'Charon', onStart } = {}) {
+// opts.voice: a Gemini voice name for the speaker; opts.gender: 'm' or 'f',
+// which picks the recorded voice; opts.onStart: called when sound starts.
+export async function say(text, { voice = 'Charon', gender = 'm', onStart } = {}) {
   stopAudio();
   const rate = getSettings().rate || 0.85;
+  const myTurn = (say.turn = (say.turn || 0) + 1);
+  if (getSettings().voiceSource !== 'device') {
+    const url = await recordedUrl(text, gender);
+    if (myTurn !== say.turn) return;
+    if (url) {
+      try {
+        const blob = await recordedClip(url);
+        if (myTurn !== say.turn) return;
+        onStart?.();
+        // Clips are recorded a little slow; the speed slider nudges them.
+        await playBlob(blob, Math.min(1.2, Math.max(0.8, rate / 0.85)));
+        return;
+      } catch {
+        if (myTurn !== say.turn) return;
+      }
+    }
+  }
   if (aiVoiceAvailable()) {
-    const myTurn = (say.turn = (say.turn || 0) + 1);
     try {
       const blob = await aiAudio(text, voice);
       if (myTurn !== say.turn) return;
