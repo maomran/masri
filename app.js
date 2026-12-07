@@ -1,5 +1,6 @@
 import { UNITS, LESSONS, SCENARIOS } from './lessons.js';
 import { buildSystemPrompt, tutorTurn, friendlyError } from './tutor.js';
+import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
 
 // ---------- Storage ----------
 const STORE_KEY = 'masri-v1';
@@ -138,7 +139,7 @@ function renderHome() {
 
   for (const unit of UNITS) {
     const lessons = LESSONS.filter((l) => l.unit === unit.id);
-    html += `<h2 class="unit-title">${unit.icon} ${esc(unit.title)}</h2><div class="grid">`;
+    html += `<h2 class="unit-title">${unit.icon} ${esc(unit.title)} <span class="lvl lvl-${unit.level.toLowerCase()}">${unit.level}</span></h2><div class="grid">`;
     for (const l of lessons) {
       const p = state.progress[l.id];
       html += `<a class="card lesson-card ${p?.done ? 'done' : ''}" href="#/lesson/${l.id}">
@@ -187,11 +188,13 @@ function renderLesson(id) {
     </ul>
 
     ${l.dialogue ? `
-      <h2>Dialogue</h2>
+      <div class="section-head"><h2>Conversation</h2><small>Watch it, then act it out</small></div>
+      <div id="stage"></div>
+      <details class="transcript-wrap"><summary>Full transcript</summary>
       <div class="dialogue ${showAr ? '' : 'hide-ar'}">
-        ${l.dialogue.map(([who, ar, tr, en]) => `
-          <div class="line ${who === 'A' ? 'a' : 'b'}">
-            <span class="who">${who}</span>
+        ${l.dialogue.map(([who, ar, tr, en], i) => `
+          <div class="line ${who === 'A' ? 'a' : 'b'}" data-i="${i}">
+            ${avatar(stageFor(l)[who], 'mini')}
             <div class="bubble">
               <span class="ar" dir="rtl" lang="ar">${esc(ar)}</span>
               <span class="tr">${esc(tr)}</span>
@@ -199,8 +202,7 @@ function renderLesson(id) {
             </div>
             <button class="say" data-say="${esc(ar)}" aria-label="Listen">🔊</button>
           </div>`).join('')}
-        <button class="btn ghost" id="playAll">▶ Play whole dialogue</button>
-      </div>` : ''}
+      </div></details>` : ''}
 
     <div class="actions">
       <a class="btn primary" href="#/quiz/${l.id}">📝 Take the quiz</a>
@@ -213,17 +215,178 @@ function renderLesson(id) {
     save();
     document.querySelectorAll('.words, .dialogue').forEach((el) => el.classList.toggle('hide-ar', !e.target.checked));
   });
-  document.getElementById('playAll')?.addEventListener('click', () => {
-    if (!('speechSynthesis' in window)) return;
-    speechSynthesis.cancel();
-    for (const [, ar] of l.dialogue) {
-      const u = new SpeechSynthesisUtterance(ar);
-      u.lang = arabicVoice?.lang || 'ar-EG';
-      if (arabicVoice) u.voice = arabicVoice;
-      u.rate = state.settings.rate;
-      speechSynthesis.speak(u);
+  if (l.dialogue) mountStage(document.getElementById('stage'), l);
+}
+
+// ---------- Illustrated conversation player ----------
+function stageFor(l) {
+  return LESSON_STAGE[l.id] || { scene: 'street', A: 'ahmed', B: 'nour' };
+}
+
+// Speaks Arabic text, then calls done (also when speech is unavailable).
+function speakThen(text, done) {
+  let finished = false;
+  const fin = () => { if (!finished) { finished = true; done(); } };
+  const fallback = setTimeout(fin, Math.max(2500, text.length * 140));
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = arabicVoice?.lang || 'ar-EG';
+  if (arabicVoice) u.voice = arabicVoice;
+  u.rate = state.settings.rate;
+  u.onend = () => { clearTimeout(fallback); setTimeout(fin, 500); };
+  speechSynthesis.speak(u);
+}
+
+function mountStage(root, l) {
+  const st = stageFor(l);
+  const lines = l.dialogue;
+  const st8 = { i: -1, act: false, auto: false, showEn: true, token: 0 };
+
+  root.innerHTML = `
+    <div class="stage">
+      ${sceneSVG(st.scene)}
+      <div class="actor left" data-who="A">${avatar(st.A)}<span class="tag">${esc(CAST[st.A].name)}</span></div>
+      <div class="actor right" data-who="B">${avatar(st.B)}<span class="tag" id="tagB">${esc(CAST[st.B].name)}</span></div>
+      <div class="speech hidden" id="speech"></div>
+      <div class="stage-progress">${lines.map(() => '<i></i>').join('')}</div>
+    </div>
+    <div class="stage-options" id="stageOpts"></div>
+    <div class="stage-controls">
+      <button class="icon-btn" id="stRestart" title="Start again">⏮</button>
+      <button class="icon-btn" id="stPrev" title="Previous line">◀</button>
+      <button class="btn primary" id="stPlay">▶ Play</button>
+      <button class="icon-btn" id="stNext" title="Next line">▶</button>
+      <button class="icon-btn" id="stSay" title="Hear this line again">🔊</button>
+    </div>
+    <div class="stage-modes">
+      <button class="seg active" id="modeWatch">👀 Watch</button>
+      <button class="seg" id="modeAct">🎭 Your turn: play ${esc(CAST[st.B].name)}</button>
+      <label class="switch"><input type="checkbox" id="stEn" checked> English</label>
+    </div>`;
+
+  const $speech = root.querySelector('#speech');
+  const $opts = root.querySelector('#stageOpts');
+  const $play = root.querySelector('#stPlay');
+  const actors = { A: root.querySelector('.actor.left'), B: root.querySelector('.actor.right') };
+  const dots = root.querySelectorAll('.stage-progress i');
+
+  const lineHTML = ([, ar, tr, en]) => `
+    ${state.settings.showScript ? `<span class="ar" dir="rtl" lang="ar">${esc(ar)}</span>` : ''}
+    <span class="tr">${esc(tr)}</span>
+    ${st8.showEn ? `<span class="en">${esc(en)}</span>` : ''}`;
+
+  function setSpeaker(who) {
+    for (const k of ['A', 'B']) {
+      actors[k].classList.toggle('talking', k === who);
+      actors[k].classList.toggle('dim', !!who && k !== who);
     }
+  }
+
+  function show(i, { speakIt = true } = {}) {
+    const token = ++st8.token;
+    st8.i = i;
+    $opts.innerHTML = '';
+    dots.forEach((d, k) => { d.classList.toggle('done', k < i); d.classList.toggle('now', k === i); });
+    root.closest('main')?.querySelectorAll('.dialogue .line').forEach((el) => el.classList.toggle('now', Number(el.dataset.i) === i));
+    if (i < 0 || i >= lines.length) {
+      setSpeaker(null);
+      $speech.className = 'speech center';
+      $speech.innerHTML = i < 0
+        ? `<b>▶ Press Play</b><small>${esc(CAST[st.A].name)} and ${esc(CAST[st.B].name)} · ${lines.length} lines</small>`
+        : `<b>${st8.act ? 'Shaater! شاطر 👏' : 'The end — khalaaS!'}</b><small>${st8.act ? 'You played your part. Try the quiz next.' : 'Now try 🎭 Your turn to act it out.'}</small>`;
+      if (i >= lines.length && st8.act) addXp(10);
+      stopAuto();
+      return;
+    }
+    const line = lines[i];
+    const who = line[0];
+    setSpeaker(who);
+    if (st8.act && who === 'B') {
+      // The learner picks what their character says.
+      $speech.className = 'speech right ask';
+      $speech.innerHTML = `<b>🎭 Your turn!</b><small>What does ${esc(CAST[st.B].name)} say next?</small>`;
+      askChoice(i, token);
+      return;
+    }
+    $speech.className = `speech ${who === 'A' ? 'left' : 'right'}`;
+    $speech.innerHTML = lineHTML(line);
+    if (!speakIt) return;
+    speakThen(line[1], () => {
+      if (token !== st8.token || !st8.auto) return;
+      show(i + 1);
+    });
+  }
+
+  function askChoice(i, token) {
+    const right = lines[i];
+    const pool = shuffle([
+      ...lines.filter((x, k) => k !== i && x[0] === 'B'),
+      ...LESSONS.filter((x) => x.id !== l.id && x.dialogue).flatMap((x) => x.dialogue),
+    ]).filter((x) => x[2] !== right[2]);
+    const choices = shuffle([right, ...pool.slice(0, 2)]);
+    $opts.innerHTML = choices.map((c, k) => `
+      <button class="opt" data-k="${k}">
+        <span class="tr">${esc(c[2])}</span>
+        ${state.settings.showScript ? `<span class="ar small" dir="rtl" lang="ar">${esc(c[1])}</span>` : ''}
+      </button>`).join('');
+    $opts.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => {
+      if (token !== st8.token) return;
+      const c = choices[Number(b.dataset.k)];
+      if (c !== right) {
+        b.classList.add('wrong');
+        b.disabled = true;
+        toast(st8.showEn ? `That means: "${c[3]}"` : 'Not quite — try another');
+        return;
+      }
+      b.classList.add('right');
+      $opts.querySelectorAll('.opt').forEach((x) => { x.disabled = true; });
+      $speech.className = 'speech right';
+      $speech.innerHTML = lineHTML(right);
+      speakThen(right[1], () => { if (token === st8.token) show(i + 1); });
+    }));
+  }
+
+  function stopAuto() {
+    st8.auto = false;
+    $play.textContent = st8.i >= lines.length ? '↻ Again' : '▶ Play';
+  }
+  function play() {
+    if (st8.auto) { st8.auto = false; st8.token++; if ('speechSynthesis' in window) speechSynthesis.cancel(); stopAuto(); return; }
+    st8.auto = true;
+    $play.textContent = '⏸ Pause';
+    const from = st8.i < 0 || st8.i >= lines.length ? 0 : st8.i + (st8.started ? 1 : 0);
+    st8.started = true;
+    show(from);
+  }
+
+  $play.addEventListener('click', play);
+  root.querySelector('#stRestart').addEventListener('click', () => { stopAuto(); st8.started = false; show(-1); });
+  root.querySelector('#stPrev').addEventListener('click', () => { stopAuto(); show(Math.max(0, st8.i - 1)); });
+  root.querySelector('#stNext').addEventListener('click', () => {
+    if (st8.act && lines[st8.i]?.[0] === 'B' && $opts.innerHTML) return;
+    stopAuto(); st8.started = true; show(Math.min(lines.length, st8.i + 1));
   });
+  root.querySelector('#stSay').addEventListener('click', () => { const ln = lines[st8.i]; if (ln) speak(ln[1]); });
+  root.querySelector('#stEn').addEventListener('change', (e) => { st8.showEn = e.target.checked; if (lines[st8.i] && !(st8.act && lines[st8.i][0] === 'B' && $opts.innerHTML)) show(st8.i, { speakIt: false }); });
+  const setMode = (act) => {
+    st8.act = act;
+    root.querySelector('#modeWatch').classList.toggle('active', !act);
+    root.querySelector('#modeAct').classList.toggle('active', act);
+    root.querySelector('#tagB').textContent = act ? `You (${CAST[st.B].name})` : CAST[st.B].name;
+    st8.started = false;
+    stopAuto();
+    show(-1);
+    if (act) play();
+  };
+  root.querySelector('#modeWatch').addEventListener('click', () => setMode(false));
+  root.querySelector('#modeAct').addEventListener('click', () => setMode(true));
+  document.querySelectorAll('.dialogue .line').forEach((el) => el.addEventListener('click', (e) => {
+    if (e.target.closest('.say')) return;
+    stopAuto(); st8.started = true; show(Number(el.dataset.i));
+    root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  show(-1);
 }
 
 // ---------- Quiz ----------
@@ -494,19 +657,31 @@ function renderTutorHome() {
         ${['beginner', 'intermediate', 'advanced'].map((l) => `<option value="${l}" ${l === lvl ? 'selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}
       </select>
     </div>
-    <div class="grid modes">
-      <a class="card mode" href="#/tutor/free"><span class="li">🗣️</span><b>Free conversation</b><small>Chat about anything in Masri</small></a>
-      <a class="card mode" href="#/tutor/grammar"><span class="li">🧠</span><b>Ask anything</b><small>Grammar, words, culture</small></a>
+    <div class="grid scen-grid">
+      <a class="card scen" href="#/tutor/free"><div class="thumb">${sceneSVG('cafe')}${avatar('karim')}</div><b>🗣️ Free conversation</b><small>Chat about anything with Ustaz Karim</small></a>
+      <a class="card scen" href="#/tutor/grammar"><div class="thumb">${sceneSVG('uni')}${avatar('karim')}</div><b>🧠 Ask anything</b><small>Grammar, words, culture</small></a>
     </div>
-    <h2>Role-play a situation</h2>
-    <div class="grid">
-      ${SCENARIOS.map((s) => `<a class="card mode" href="#/tutor/roleplay/${s.id}"><span class="li">${s.icon}</span><b>${esc(s.title)}</b></a>`).join('')}
-    </div>
+    ${['Beginner', 'Intermediate', 'Advanced'].map((lv) => `
+      <h2>Role-play · <span class="lvl lvl-${lv.toLowerCase()}">${lv}</span></h2>
+      <div class="grid scen-grid">
+        ${SCENARIOS.filter((s) => s.level === lv).map((s) => `<a class="card scen" href="#/tutor/roleplay/${s.id}">
+          <div class="thumb">${sceneSVG(s.scene)}${avatar(s.cast)}</div>
+          <b>${s.icon} ${esc(s.title)}</b><small>with ${esc(CAST[s.cast].name)}</small></a>`).join('')}
+      </div>`).join('')}
     <h2>Practise a lesson</h2>
     <div class="chips">
       ${LESSONS.filter((l) => l.id !== 'sounds').map((l) => `<a class="chip" href="#/tutor/lesson/${l.id}">${l.icon} ${esc(l.title)}</a>`).join('')}
     </div>`;
   document.getElementById('level').addEventListener('change', (e) => { state.settings.level = e.target.value; save(); toast(`Level: ${e.target.value}`); });
+}
+
+function chatCast() {
+  if (chat?.mode === 'roleplay') return SCENARIOS.find((x) => x.id === chat.scenarioId).cast;
+  return 'karim';
+}
+function chatScene() {
+  if (chat.mode === 'roleplay') return SCENARIOS.find((x) => x.id === chat.scenarioId).scene;
+  return chat.mode === 'free' ? 'cafe' : 'uni';
 }
 
 function chatTitle() {
@@ -529,10 +704,11 @@ function startChat(mode, { lessonId, scenarioId }) {
 function renderChat() {
   const canMic = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
   $view.innerHTML = `
-    <div class="chat-head">
-      <a class="back" href="#/tutor">←</a>
-      <b>${esc(chatTitle())}</b>
-      <button class="btn small ghost" id="newChat" title="Start over">↻ New</button>
+    <div class="chat-banner">
+      ${sceneSVG(chatScene())}
+      <a class="back" href="#/tutor" aria-label="Back">←</a>
+      <div class="who">${avatar(chatCast())}<div><b>${esc(CAST[chatCast()].name)}</b><small>${esc(chatTitle())}</small></div></div>
+      <button class="btn small" id="newChat" title="Start over">↻ New</button>
     </div>
     <div class="chat" id="chat" aria-live="polite"></div>
     <form class="composer" id="composer">
@@ -540,7 +716,7 @@ function renderChat() {
       <textarea id="msg" rows="1" placeholder="Write in English, Franco (izzayyak) or عربي…"></textarea>
       <button class="icon-btn send" id="send" title="Send">➤</button>
     </form>
-    <p class="hint">Tip: type in English if you're stuck — Karim will show you how to say it.</p>`;
+    <p class="hint">Tip: type in English if you're stuck — you'll be shown how to say it in Masri.</p>`;
 
   const $chat = document.getElementById('chat');
   const $msg = document.getElementById('msg');
@@ -580,8 +756,8 @@ function bubble(role, text) {
   } else if (role === 'error') {
     el.innerHTML = `<div class="body">⚠️ ${esc(text)}</div>`;
   } else {
-    el.innerHTML = `<div class="body">${text ? renderAI(text) : '<span class="typing"><i></i><i></i><i></i></span>'}</div>
-      <div class="tools"><button class="say" title="Listen to the Arabic">🔊</button></div>`;
+    el.innerHTML = `${avatar(chatCast(), 'mini')}<div class="col"><div class="body">${text ? renderAI(text) : '<span class="typing"><i></i><i></i><i></i></span>'}</div>
+      <div class="tools"><button class="say" title="Listen to the Arabic">🔊</button></div></div>`;
     el.querySelector('.say').addEventListener('click', () => {
       const ar = arabicOf(el.dataset.text || text);
       ar ? speak(ar) : toast('No Arabic in this message to read.');

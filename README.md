@@ -5,16 +5,20 @@ It is a static site with no build step, served by GitHub Pages at `https://<user
 
 ## What's inside
 
-- **21 lessons in 5 units** (about 350 words and phrases): sounds and writing, greetings, essentials, numbers,
-  introductions, family, feelings, food and cafés, shopping and haggling, getting around, time and days,
-  home and routine, health, weather and colors, work and study, questions, verb tenses, negation, adjectives,
-  everyday expressions, and making plans.
-  Each lesson has grammar notes, vocabulary in Arabic script + transliteration + English, and a short dialogue.
+- **31 lessons in 7 units** (about 500 words and phrases) across three levels:
+  - *Beginner*: sounds and writing, greetings, essentials, numbers, introductions, family, feelings, food and cafés,
+    shopping and haggling, getting around, time, home, health, weather and colors, work, questions, verb tenses,
+    negation, adjectives, everyday expressions, making plans.
+  - *Intermediate*: telling a story, "if" and wishes, "used to" and *illi*, object endings (*iddihuuli*), feelings and friendship.
+  - *Advanced*: opinions and debate, polite work Masri (*7aDritak*, *ya fandim*), news and everyday issues, street slang, proverbs.
+  Each lesson has grammar notes, vocabulary in Arabic script + transliteration + English, and a dialogue.
+- **Illustrated conversations**: every dialogue plays out in a drawn scene (café, street, market, pharmacy, Nile…)
+  with animated characters and speech bubbles. *Your turn* mode lets you play one character and pick what they say.
 - **Audio** for every word and dialogue line, using the device's Arabic text-to-speech voice.
 - **Quizzes**: meaning, "say it in Masri" and listening questions. Score 70% to complete a lesson.
 - **Flashcards** with spaced repetition: words from finished quizzes come back for review on a schedule.
-- **AI tutor ("Ustaz Karim")**, powered by Claude: free conversation, 8 role-plays (café, taxi, haggling,
-  pharmacy…), practice for any lesson, and grammar Q&A. It corrects mistakes and shows every sentence in
+- **AI tutor**, powered by Claude: free conversation with Ustaz Karim, 14 illustrated role-plays from beginner to
+  advanced (café, taxi, haggling, renting a flat, job interview, debate at the ahwa…), practice for any lesson, and grammar Q&A. It corrects mistakes and shows every sentence in
   Arabic script, transliteration and English. You can type in English, Franco (`izzayyak`) or Arabic, or speak
   into the mic in browsers that support speech recognition (Chrome, Edge).
 - Progress, streak and points are saved in the browser.
@@ -31,6 +35,7 @@ The model is set in `tutor.js` (`MODEL`); the tutor's behaviour is in `buildSyst
 
 - `index.html`, `styles.css`, `app.js`: the app (hash routing, lessons, quizzes, flashcards, chat UI)
 - `lessons.js`: all lesson content and role-play scenarios. Add a lesson by adding an entry to `LESSONS`.
+- `scenes.js`: the SVG scene backdrops and characters, and which scene and characters each lesson dialogue uses
 - `tutor.js`: the Claude calls and the tutor's prompt
 - `vendor/anthropic-sdk.js`: the Anthropic TypeScript SDK bundled for the browser. Rebuild with
   `npm i @anthropic-ai/sdk esbuild` and
