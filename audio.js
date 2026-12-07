@@ -90,7 +90,7 @@ async function aiAudio(text, voiceName, noCache = false) {
       speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
     },
   });
-  const models = [...new Set([getSettings().ttsModel, ttsModel, ...TTS_MODELS].filter(Boolean))];
+  const models = [...new Set([ttsModel, ...TTS_MODELS].filter(Boolean))];
   let res = null;
   let lastErr = null;
   for (const m of models) {
@@ -103,8 +103,8 @@ async function aiAudio(text, voiceName, noCache = false) {
     let msg = '';
     try { msg = (await res.json()).error?.message || ''; } catch { /* not JSON */ }
     lastErr = Object.assign(new Error(msg || `HTTP ${res.status}`), { status: res.status, model: m });
-    // Busy, rate-limited or missing models fall through to the next one.
-    if (![404, 429, 500, 503].includes(res.status)) break;
+    // Busy, rate-limited, missing or rejected models fall through to the next one.
+    if (![404, 429, 500, 503].includes(res.status) && !(res.status === 400 && /model/i.test(msg))) break;
   }
   if (!res?.ok) throw lastErr;
   const data = await res.json();

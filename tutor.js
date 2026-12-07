@@ -98,7 +98,7 @@ async function geminiTurn({ apiKey, model, system, history, onText, signal }) {
   });
   // Busy (5xx), rate-limited (429) or missing (404) models fall through to
   // the next one; free-tier limits are counted per model.
-  const models = [...new Set([model, geminiWorking, ...GEMINI_MODELS].filter(Boolean))];
+  const models = [...new Set([cleanModelName(model), geminiWorking, ...GEMINI_MODELS].filter(Boolean))];
   let res = null;
   let lastErr = null;
   outer: for (const m of models) {
@@ -113,7 +113,10 @@ async function geminiTurn({ apiKey, model, system, history, onText, signal }) {
       let msg = `HTTP ${res.status}`;
       try { msg = (await res.json()).error?.message || msg; } catch { /* not JSON */ }
       lastErr = Object.assign(new Error(msg), { status: res.status, provider: 'gemini', model: m });
-      if (![404, 429, 500, 503].includes(res.status)) throw lastErr;
+      // A model Google won't take (missing, busy, rate-limited, or a name it
+      // rejects) falls through to the next one; other errors stop here.
+      const modelProblem = [404, 429, 500, 503].includes(res.status) || (res.status === 400 && /model/i.test(msg));
+      if (!modelProblem) throw lastErr;
       if (res.status >= 500 && attempt === 0) { await new Promise((r) => setTimeout(r, 1200)); continue; }
       break;
     }
@@ -155,6 +158,13 @@ async function geminiTurn({ apiKey, model, system, history, onText, signal }) {
 }
 
 export const geminiModelInUse = () => geminiWorking;
+
+// A model name as Google expects it ("gemini-2.5-flash"), or '' if the text
+// isn't one (e.g. something autofill typed into the Settings box).
+export function cleanModelName(m) {
+  const name = String(m || '').trim().replace(/^models\//, '').toLowerCase();
+  return /^gemini-[a-z0-9.-]{1,60}$/.test(name) ? name : '';
+}
 
 // One short request, to check a key and model from Settings.
 export async function testGemini(apiKey, model) {
