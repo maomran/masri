@@ -2,7 +2,7 @@ import { UNITS, LESSONS, SCENARIOS } from './lessons.js';
 import { buildSystemPrompt, tutorTurn, friendlyError, testGemini, cleanModelName } from './tutor.js';
 import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
 import { CONVERSATIONS, forGender } from './conversations.js';
-import { configureAudio, say, stopAudio, preload, testVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
+import { configureAudio, say, stopAudio, preload, recordedCount, testVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
 
 // ---------- Storage ----------
 const STORE_KEY = 'masri-v1';
@@ -1123,6 +1123,7 @@ function renderSettings() {
       <p class="muted">${s.voiceSource !== 'device'
         ? `Lessons and Talk practice use recordings of Microsoft's Egyptian voices, Shakir and Salma: instant and free, no key needed. The AI tutor's replies ${s.geminiKey ? 'are read with your Gemini key in a Cairo accent' : 'use the device voice (or a Cairo-accent AI voice if you add a free Gemini key)'}.`
         : 'Uses a voice installed on this device. Few devices have an Egyptian one: Microsoft Edge offers "Salma" and "Shakir (Egypt)", and Windows has "Hoda".'}</p>
+      <p class="muted" id="recInfo">Recorded Egyptian clips: checking…</p>
       <select id="deviceVoice" aria-label="Device voice">
         <option value="">Automatic (best available)</option>
         ${deviceVoices().map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === s.deviceVoice ? 'selected' : ''}>${isEgyptianVoice(v) ? '🇪🇬 ' : ''}${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
@@ -1158,6 +1159,10 @@ function renderSettings() {
   $view.querySelectorAll('.clearKey').forEach((b) => b.addEventListener('click', () => {
     state.settings[PROVIDERS[b.dataset.p].keyField] = ''; save(); toast('Key removed'); renderSettings();
   }));
+  recordedCount().then((n) => {
+    const el = document.getElementById('recInfo');
+    if (el) el.textContent = n ? `Recorded Egyptian clips: ✓ ${n} ready (Shakir and Salma)` : 'Recorded Egyptian clips: not loaded (offline, or still being recorded). The other voices are used until then.';
+  });
   $view.querySelectorAll('#genderPick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.gender = b.dataset.gp; save(); renderSettings(); }));
   $view.querySelectorAll('#voicePick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.voiceSource = b.dataset.v; save(); renderSettings(); }));
   document.getElementById('deviceVoice').addEventListener('change', (e) => { state.settings.deviceVoice = e.target.value; save(); renderSettings(); });

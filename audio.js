@@ -44,14 +44,29 @@ export function chosenDeviceVoice() {
 
 // ---------- Recorded clips ----------
 let manifest = null;
+let manifestCount = 0;
 function loadManifest() {
-  manifest ??= fetch('audio/manifest.json')
-    .then((r) => (r.ok ? r.json() : {}))
-    .then((m) => Object.fromEntries(Object.entries(m).map(([v, keys]) => [v, new Set(keys)])))
-    .catch(() => ({}));
+  // A failed load is not kept, so the next line tries again.
+  manifest ??= fetch('audio/manifest.json', { cache: 'no-cache' })
+    .then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
+    .then((m) => {
+      const sets = Object.fromEntries(Object.entries(m).map(([v, keys]) => [v, new Set(keys)]));
+      manifestCount = Object.values(sets).reduce((n, x) => n + x.size, 0);
+      if (!manifestCount) manifest = null; // still being recorded: check again later
+      return sets;
+    })
+    .catch(() => { manifest = null; return {}; });
   return manifest;
 }
 loadManifest();
+// How many recorded clips are available (for Settings).
+export async function recordedCount() {
+  await loadManifest();
+  return manifestCount;
+}
 
 // The clip for this text, in the wanted voice if there is one, else the other.
 async function recordedUrl(text, gender) {
@@ -206,6 +221,20 @@ async function playBlob(blob, speed = 1) {
   });
 }
 
+// Plain <audio> playback, for browsers where Web Audio can't decode a clip.
+function playElement(blob, speed = 1) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(blob);
+    const a = new Audio(url);
+    a.playbackRate = speed;
+    const done = () => { URL.revokeObjectURL(url); resolve(); };
+    a.onended = done;
+    a.onerror = () => { URL.revokeObjectURL(url); reject(new Error('audio element failed')); };
+    current = { stop: () => { a.pause(); done(); } };
+    a.play().catch((err) => { URL.revokeObjectURL(url); reject(err); });
+  });
+}
+
 function playDevice(text, rate) {
   return new Promise((resolve) => {
     const fallback = setTimeout(resolve, Math.max(2500, text.length * 140));
@@ -244,7 +273,13 @@ export async function say(text, { voice = 'Charon', gender = 'm', onStart } = {}
         if (myTurn !== say.turn) return;
         onStart?.();
         // Clips are recorded a little slow; the speed slider nudges them.
-        await playBlob(blob, Math.min(1.2, Math.max(0.8, rate / 0.85)));
+        const speed = Math.min(1.2, Math.max(0.8, rate / 0.85));
+        try {
+          await playBlob(blob, speed);
+        } catch {
+          if (myTurn !== say.turn) return;
+          await playElement(blob, speed);
+        }
         return;
       } catch {
         if (myTurn !== say.turn) return;
