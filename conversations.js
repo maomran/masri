@@ -456,4 +456,381 @@ export const CONVERSATIONS = [
       end2: { npc: ['ذوق منك{|ي}، بس لازم تعرف{|ي} قيمتك{|ي}! هنكلمك{|ي} قريب.', 'Zoo2 minn{ak|ik}, bass laazim ti3raf{|i} 2eemt{ak|ik}! Hankallim{ak|ik} 2urayyib.', 'That\'s kind, but you should know your worth! We\'ll call you soon.'], end: true },
     },
   },
+  {
+    id: 'hotel',
+    title: 'Checking into a hotel',
+    icon: '🏨',
+    level: 'Beginner',
+    scene: 'hotel',
+    npc: 'ahmed',
+    intro: 'You arrive at a small hotel downtown with your suitcase. Ahmed is at the reception desk.',
+    nodes: {
+      start: {
+        npc: ['أهلاً بيك{|ي} في الفندق! حضرتك عامل{|ة} حجز؟', 'Ahlan beek{|i} fil-fundu2! {7aDritak|7aDritik} {3aamil|3amla} 7agz?', 'Welcome to the hotel! Do you have a booking?'],
+        replies: [
+          { say: ['أيوه، {حاجز|حاجزة} أوضة باسم سام.', 'Aywa, {7aagiz|7agza} ooDa b-ism Sam.', 'Yes, I booked a room under the name Sam.'], next: 'passport' },
+          { say: ['لأ، فيه أوض فاضية؟', 'La2, fee uwaD faDya?', 'No — are there any free rooms?'], next: 'rooms' },
+          { say: ['أنا {جعان|جعانة} أوي.', 'Ana {ga3aan|ga3aana} 2awi.', 'I\'m really hungry.'], bad: 'He asked if you have a booking (7agz). Start with aywa (yes) or la2 (no)!' },
+        ],
+      },
+      rooms: {
+        npc: ['فيه أوضة لشخص واحد بألف وخمسمية في الليلة.', 'Fee ooDa li-shakhS waa7id bi-alf w khumsumiyya fil-leila.', 'There\'s a single room for 1,500 a night.'],
+        replies: [
+          { say: ['الفطار معاها؟', 'Il-fiTaar ma3aaha?', 'Does it include breakfast?'], next: 'free' },
+          { say: ['تمام، هاخدها.', 'Tamaam, haakhudha.', 'Great, I\'ll take it.'], next: 'passport' },
+        ],
+      },
+      free: {
+        npc: ['أيوه، الفطار ببلاش.', 'Aywa, il-fiTaar bi-balaash.', 'Yes, breakfast is free.'],
+        replies: [{ say: ['حلو، هاخدها.', '7elw, haakhudha.', 'Nice, I\'ll take it.'], next: 'passport' }],
+      },
+      passport: {
+        npc: ['تمام. ممكن الباسبور لو سمحت؟', 'Tamaam. Mumkin il-basbor law sama7t{|i}?', 'Great. Could I have your passport, please?'],
+        replies: [{ say: ['اتفضل.', 'ItfaDDal.', 'Here you are.'], next: 'room' }],
+      },
+      room: {
+        npc: ['أوضتك{|ي} في الدور التالت، رقم تلتمية وخمسة. الفطار من سبعة لعشرة.', 'OoDt{ak|ik} fid-door it-taalit, ra2am tultumiyya w khamsa. Il-fiTaar min sab3a l-3ashara.', 'Your room is on the third floor, number 305. Breakfast is from seven to ten.'],
+        replies: [
+          { say: ['الواي فاي الباسورد بتاعه إيه؟', 'Il-wayfay il-basswurd bitaa3u eih?', 'What\'s the wifi password?'], next: 'wifi' },
+          { say: ['شكراً! فين الأسانسير؟', 'Shukran! Fein il-asanseer?', 'Thanks! Where\'s the lift?'], next: 'end' },
+          { say: ['بكام الكيلو؟', 'Bi-kaam il-keelo?', 'How much per kilo?'], bad: 'That\'s for the market! Ask about the wifi (il-wayfay) or the lift (il-asanseer).' },
+        ],
+      },
+      wifi: {
+        npc: ['الباسورد مكتوب على الكارت ده. أي خدمة!', 'Il-basswurd maktoob 3al-kart da. Ayy khidma!', 'The password is written on this card. Anything you need!'],
+        replies: [{ say: ['{متشكر|متشكرة} أوي!', '{Mutashakkir|Mutashakkira} 2awi!', 'Thank you so much!'], next: 'end' }],
+      },
+      end: { npc: ['{نورتنا|نورتينا}! إقامة سعيدة.', '{Nawwartina|Nawwartiina}! E2aama sa3eeda.', 'Welcome! Enjoy your stay.'], end: true },
+    },
+  },
+  {
+    id: 'directions',
+    title: 'Lost downtown',
+    icon: '🧭',
+    level: 'Beginner',
+    scene: 'street',
+    npc: 'mona',
+    intro: 'You\'re looking at your phone on a busy downtown street. Mona notices you look lost.',
+    nodes: {
+      start: {
+        npc: ['شكلك تايه{|ة}. {محتاج|محتاجة} مساعدة؟', 'Shakl{ak|ik} {taayih|tayha}. {Mi7taag|Mi7taaga} musaa3da?', 'You look lost. Need help?'],
+        replies: [
+          { say: ['أيوه لو سمحتي، فين ميدان التحرير؟', 'Aywa law sama7ti, fein midaan it-Ta7riir?', 'Yes please, where is Tahrir Square?'], next: 'tahrir' },
+          { say: ['فين أقرب محطة مترو؟', 'Fein a2rab ma7aTTit metro?', 'Where\'s the nearest metro station?'], next: 'metro' },
+          { say: ['لأ، أنا مش {جعان|جعانة}.', 'La2, ana mish {ga3aan|ga3aana}.', 'No, I\'m not hungry.'], bad: 'She asked if you need help (musaa3da), not food!' },
+        ],
+      },
+      tahrir: {
+        npc: ['امشي على طول، وبعدين {خد|خدي} تاني شمال.', 'Imshi 3ala Tool, w ba3dein khud{|i} taani shimaal.', 'Go straight, then take the second left.'],
+        replies: [
+          { say: ['بعيد؟', 'Bi3iid?', 'Is it far?'], next: 'far' },
+          { say: ['تاني يمين؟', 'Taani yimiin?', 'Second right?'], next: 'left' },
+        ],
+      },
+      far: {
+        npc: ['لأ، خمس دقايق مشي بس.', 'La2, khamas di2aayi2 mashy bass.', 'No, just a five-minute walk.'],
+        replies: [{ say: ['شكراً جزيلاً!', 'Shukran gaziilan!', 'Thank you very much!'], next: 'end' }],
+      },
+      left: {
+        npc: ['لأ، تاني شمال. الشمال!', 'La2, taani shimaal. Ish-shimaal!', 'No, second LEFT. Left!'],
+        replies: [{ say: ['آه، شمال. فهمت، شكراً!', 'Aah, shimaal. Fihimt, shukran!', 'Ah, left. Got it, thanks!'], next: 'end' }],
+      },
+      metro: {
+        npc: ['محطة السادات قريبة. بس خلي بالك، الزحمة جامدة دلوقتي.', 'Ma7aTTit is-Sadaat 2urayyiba. Bass khalli baal{ak|ik}, iz-za7ma gaamda dilwa2ti.', 'Sadat station is close. But be careful, it\'s really crowded right now.'],
+        replies: [
+          { say: ['آخد تاكسي أحسن؟', 'Aakhud taksi a7san?', 'Should I take a taxi instead?'], next: 'taxi' },
+          { say: ['مش مشكلة، أنا {متعود|متعودة}.', 'Mish mushkila, ana {mit3awwid|mit3awwida}.', 'No problem, I\'m used to it.'], next: 'end' },
+        ],
+      },
+      taxi: {
+        npc: ['التاكسي هياخد ساعة في الزحمة دي! المترو أسرع.', 'It-taksi hayaakhud saa3a fiz-za7ma di! Il-metro asra3.', 'A taxi will take an hour in this traffic! The metro is faster.'],
+        replies: [{ say: ['عندك حق، هاخد المترو.', '3andik 7a2, haakhud il-metro.', 'You\'re right, I\'ll take the metro.'], next: 'end' }],
+      },
+      end: { npc: ['العفو! خلي بالك من نفسك.', 'Il-3afw! Khalli baal{ak|ik} min nafs{ak|ik}.', 'You\'re welcome! Take care of yourself.'], end: true },
+    },
+  },
+  {
+    id: 'koshari',
+    title: 'Koshari for lunch',
+    icon: '🍲',
+    level: 'Beginner',
+    scene: 'cafe',
+    npc: 'samir',
+    intro: 'Lunchtime! You walk into a busy koshari shop. Samir shouts over the noise.',
+    nodes: {
+      start: {
+        npc: ['كشري؟ صغير ولا وسط ولا كبير؟', 'Koshari? Sughayyar walla wasaT walla kibiir?', 'Koshari? Small, medium or large?'],
+        replies: [
+          { say: ['وسط لو سمحت.', 'WasaT law sama7t.', 'Medium, please.'], next: 'sauce' },
+          { say: ['كبير، أنا {جعان|جعانة} أوي!', 'Kibiir, ana {ga3aan|ga3aana} 2awi!', 'Large — I\'m starving!'], next: 'sauce' },
+          { say: ['شاي بلبن.', 'Shai bi-laban.', 'Tea with milk.'], bad: 'This is a koshari shop! Pick a size: sughayyar, wasaT or kibiir.' },
+        ],
+      },
+      sauce: {
+        npc: ['{عايز|عايزة} شطة ودقة؟', '{3aayiz|3ayza} shaTTa w da22a?', 'Want hot sauce and garlic dressing?'],
+        replies: [
+          { say: ['أيوه، كتير!', 'Aywa, kteer!', 'Yes, lots!'], next: 'spicy' },
+          { say: ['دقة بس، من غير شطة.', 'Da22a bass, min gheir shaTTa.', 'Just the garlic dressing, no hot sauce.'], next: 'drink' },
+        ],
+      },
+      spicy: {
+        npc: ['الشطة بتاعتنا نار! {متأكد|متأكدة}؟', 'Ish-shaTTa bta3itna naar! {Mit2akkid|Mit2akkida}?', 'Our hot sauce is fire! Are you sure?'],
+        replies: [
+          { say: ['أيوه، أنا بحب الحراق.', 'Aywa, ana ba7ibb il-7araa2.', 'Yes, I love it spicy.'], next: 'drink' },
+          { say: ['خلاص، شوية بس.', 'KhalaaS, shwayya bass.', 'OK, just a little then.'], next: 'drink' },
+        ],
+      },
+      drink: {
+        npc: ['تشرب{|ي} حاجة؟ عندنا بيبسي وعصير قصب.', 'Tishrab{|i} 7aaga? 3andina Pepsi w 3aSiir 2aSab.', 'Anything to drink? We have Pepsi and sugarcane juice.'],
+        replies: [
+          { say: ['عصير قصب لو سمحت.', '3aSiir 2aSab law sama7t.', 'Sugarcane juice, please.'], next: 'pay' },
+          { say: ['لأ شكراً. الحساب كام؟', 'La2 shukran. Il-7isaab kaam?', 'No thanks. How much is it?'], next: 'pay' },
+        ],
+      },
+      pay: {
+        npc: ['تمانين جنيه. هنا ولا تيك أواي؟', 'Tamaneen gineih. Hena walla teik away?', '80 pounds. Eat in or takeaway?'],
+        replies: [
+          { say: ['هنا.', 'Hena.', 'Here.'], next: 'end' },
+          { say: ['تيك أواي لو سمحت.', 'Teik away law sama7t.', 'Takeaway, please.'], next: 'end2' },
+        ],
+      },
+      end: { npc: ['{اتفضل|اتفضلي} {اقعد|اقعدي}. بالهنا والشفا!', 'ItfaDDal{|i} u23ud{|i}. Bil-hana wish-shifa!', 'Have a seat. Enjoy!'], end: true },
+      end2: { npc: ['{اتفضل|اتفضلي}. بالهنا!', 'ItfaDDal{|i}. Bil-hana!', 'Here you go. Enjoy!'], end: true },
+    },
+  },
+  {
+    id: 'sim',
+    title: 'Getting a SIM card',
+    icon: '📱',
+    level: 'Beginner',
+    scene: 'street',
+    npc: 'youssef',
+    intro: 'Your phone needs an Egyptian number. You walk into a mobile shop where Youssef works.',
+    nodes: {
+      start: {
+        npc: ['أهلاً! أقدر أساعدك{|ي} في إيه؟', 'Ahlan! A2dar asaa3d{ak|ik} fi eih?', 'Hi! How can I help you?'],
+        replies: [
+          { say: ['{عايز|عايزة} خط جديد لو سمحت.', '{3aayiz|3ayza} khaTT gideed law sama7t.', 'I\'d like a new SIM, please.'], next: 'passport' },
+          { say: ['{عايز|عايزة} أشحن رصيد.', '{3aayiz|3ayza} ashHan raSiid.', 'I want to top up my credit.'], next: 'credit' },
+          { say: ['{عايز|عايزة} كيلو طماطم.', '{3aayiz|3ayza} keelo TamaaTim.', 'I\'d like a kilo of tomatoes.'], bad: 'Wrong shop! Here you want a khaTT (SIM) or raSiid (credit).' },
+        ],
+      },
+      credit: {
+        npc: ['بكام؟', 'Bi-kaam?', 'How much?'],
+        replies: [
+          { say: ['بمية جنيه.', 'Bi-miit gineih.', '100 pounds\' worth.'], next: 'end' },
+          { say: ['بخمسين.', 'Bi-khamseen.', '50.'], next: 'end' },
+        ],
+      },
+      passport: {
+        npc: ['ماشي، محتاج الباسبور بتاعك{|ي}.', 'Maashi, mi7taag il-basbor bitaa3{ak|ik}.', 'OK, I need your passport.'],
+        replies: [{ say: ['اتفضل. فيه باقة إنترنت؟', 'ItfaDDal. Fee baa2it internet?', 'Here you go. Is there an internet package?'], next: 'package' }],
+      },
+      package: {
+        npc: ['فيه باقة عشرة جيجا بميتين جنيه في الشهر.', 'Fee baa2a 3ashara giga bi-miteen gineih fish-shahr.', 'There\'s a 10 GB package for 200 a month.'],
+        replies: [
+          { say: ['تمام، هاخدها.', 'Tamaam, haakhudha.', 'Great, I\'ll take it.'], next: 'end' },
+          { say: ['فيه أكبر؟', 'Fee akbar?', 'Is there a bigger one?'], next: 'bigger' },
+        ],
+      },
+      bigger: {
+        npc: ['فيه أربعين جيجا بخمسمية.', 'Fee arba3iin giga bi-khumsumiyya.', 'There\'s 40 GB for 500.'],
+        replies: [
+          { say: ['لأ، العشرة كفاية.', 'La2, il-3ashara kifaaya.', 'No, ten is enough.'], next: 'end' },
+          { say: ['ماشي، الأربعين.', 'Maashi, il-arba3iin.', 'OK, the forty.'], next: 'end' },
+        ],
+      },
+      end: { npc: ['تمام، كده {إنت|إنتي} {جاهز|جاهزة}. أي خدمة!', 'Tamaam, kida inta{|i} {gaahiz|gahza}. Ayy khidma!', 'Done — you\'re all set. Anything else, just ask!'], end: true },
+    },
+  },
+  {
+    id: 'dinner',
+    title: 'Dinner at Mona\'s family',
+    icon: '🍽️',
+    level: 'Intermediate',
+    scene: 'home',
+    npc: 'mona',
+    intro: 'Your friend Mona invited you to dinner with her family. In Egypt, hosts will keep filling your plate!',
+    nodes: {
+      start: {
+        npc: ['{اتفضل|اتفضلي}، البيت بيتك{|ي}! ماما عاملة محشي.', 'ItfaDDal{|i}, il-beit beet{ak|ik}! Mama 3amla ma7shi.', 'Come in, make yourself at home! Mum made stuffed vegetables.'],
+        replies: [
+          { say: ['الله! ريحته حلوة أوي.', 'Allaah! Ri7tu 7elwa 2awi.', 'Wow! It smells amazing.'], next: 'eat' },
+          { say: ['جبتلكم كنافة من الحلواني.', 'Gibtilkum kunaafa min il-7alawaani.', 'I brought you kunafa from the sweet shop.'], next: 'gift' },
+        ],
+      },
+      gift: {
+        npc: ['ليه تعبت{|ي} نفسك{|ي}؟! {تسلم|تسلمي}.', 'Leih ta3abt{|i} nafs{ak|ik}?! Tislam{|i}.', 'You shouldn\'t have! Thank you.'],
+        replies: [{ say: ['ده أقل واجب.', 'Da a2all waagib.', 'It\'s the least I could do.'], next: 'eat' }],
+      },
+      eat: {
+        npc: ['{كل|كلي}! {إنت|إنتي} {مكلتش|مكلتيش} حاجة!', 'Kul{|i}! Inta{|i} {ma-kaltish|ma-kaltiish} 7aaga!', 'Eat! You haven\'t eaten anything!'],
+        replies: [
+          { say: ['تسلم إيد مامتك، المحشي تحفة!', 'Tislam iid mamtik, il-ma7shi tu7fa!', 'Bless your mum\'s hands — the ma7shi is amazing!'], next: 'more' },
+          { say: ['أكلت كتير والله!', 'Kalt kteer wallaahi!', 'I\'ve eaten loads, honestly!'], next: 'more' },
+          { say: ['مش حلو.', 'Mish 7elw.', 'It\'s not good.'], bad: 'Ouch! Never say the food isn\'t good. Try tislam iid mamtik (bless your mum\'s hands).' },
+        ],
+      },
+      more: {
+        npc: ['لا، لازم {تاخد|تاخدي} حتة كمان!', 'La2, laazim taakhud{|i} 7itta kamaan!', 'No, you have to have another piece!'],
+        replies: [
+          { say: ['خلاص والله، {شبعان|شبعانة}. الحمد لله.', 'KhalaaS wallaahi, {shab3aan|shab3aana}. Il-7amdu lillaah.', 'Really, I\'m full. Thank God.'], next: 'tea' },
+          { say: ['طيب، حتة صغيرة بس.', 'Tayyib, 7itta Sughayyara bass.', 'OK, just a small piece.'], next: 'tea' },
+        ],
+      },
+      tea: {
+        npc: ['طب {تشرب|تشربي} شاي ولا قهوة؟', 'Tab tishrab{|i} shai walla 2ahwa?', 'Then tea or coffee?'],
+        replies: [
+          { say: ['شاي لو سمحتي.', 'Shai law sama7ti.', 'Tea, please.'], next: 'end' },
+          { say: ['قهوة، عشان أصحصح!', '2ahwa, 3ashaan aSa7Sa7!', 'Coffee, to wake myself up!'], next: 'end' },
+        ],
+      },
+      end: { npc: ['نورت{|ي} البيت! {تعالى|تعالي} تاني قريب.', 'Nawwart{|i} il-beit! Ta3aala{|i} taani 2urayyib.', 'It was lovely having you! Come again soon.'], end: true },
+    },
+  },
+  {
+    id: 'camel',
+    title: 'A camel at the pyramids',
+    icon: '🐪',
+    level: 'Intermediate',
+    scene: 'pyramids',
+    npc: 'youssef',
+    intro: 'At the Giza pyramids, a camel owner spots you right away.',
+    nodes: {
+      start: {
+        npc: ['جمل يا {باشا|هانم}؟ أحلى جولة حوالين الأهرامات!', 'Gamal ya {baasha|haanim}? A7la gawla 7awaleen il-ahramaat!', 'Camel, {sir|madam}? The best tour around the pyramids!'],
+        replies: [
+          { say: ['بكام الجولة؟', 'Bi-kaam il-gawla?', 'How much is the tour?'], next: 'price' },
+          { say: ['لأ شكراً، أنا {ماشي|ماشية}.', 'La2 shukran, ana {maashi|mashya}.', 'No thanks, I\'m walking.'], next: 'insist' },
+        ],
+      },
+      insist: {
+        npc: ['مشي إيه في الحر ده؟! الجمل ده اسمه مايكل جاكسون، بيرقص!', 'Mashy eih fil-7arr da?! Ig-gamal da ismu Maykil Jaksun, biyur2uS!', 'Walk, in this heat?! This camel\'s called Michael Jackson — he dances!'],
+        replies: [{ say: ['ههه، ماشي. بكام؟', 'Hahaha, maashi. Bi-kaam?', 'Haha, OK. How much?'], next: 'price' }],
+      },
+      price: {
+        npc: ['ساعة بألف جنيه.', 'Saa3a bi-alf gineih.', 'One hour for 1,000 pounds.'],
+        replies: [
+          { say: ['ألف؟! ده كتير أوي. تلتمية.', 'Alf?! Da kteer 2awi. Tultumiyya.', '1,000?! That\'s way too much. 300.'], next: 'counter' },
+          { say: ['نص ساعة بكام؟', 'NuSS saa3a bi-kaam?', 'How much for half an hour?'], next: 'half' },
+          { say: ['أنا {عايز|عايزة} أشتري الجمل.', 'Ana {3aayiz|3ayza} ashtiri ig-gamal.', 'I want to buy the camel.'], bad: 'You want to ride it, not buy it! Bargain instead: da kteer 2awi (that\'s too much).' },
+        ],
+      },
+      half: {
+        npc: ['نص ساعة بستمية.', 'NuSS saa3a bi-sittumiyya.', 'Half an hour for 600.'],
+        replies: [{ say: ['كتير! أربعمية.', 'Kteer! Rub3umiyya.', 'Too much! 400.'], next: 'deal' }],
+      },
+      counter: {
+        npc: ['تلتمية؟! ده الجمل بياكل أكتر من كده! ستمية.', 'Tultumiyya?! Da ig-gamal biyaakul aktar min kida! Sittumiyya.', '300?! The camel eats more than that! 600.'],
+        replies: [
+          { say: ['أربعمية وخلاص.', 'Rub3umiyya w khalaaS.', '400 and that\'s it.'], next: 'deal' },
+          { say: ['هسأل حد تاني.', 'Has2al 7add taani.', 'I\'ll ask someone else.'], next: 'deal2' },
+        ],
+      },
+      deal: {
+        npc: ['ماشي، أربعمية علشان خاطرك{|ي}. {اطلع|اطلعي} يلا!', 'Maashi, rub3umiyya 3ashaan khaaTr{ak|ik}. IiTla3{|i} yalla!', 'Fine, 400 just for you. Climb on, come on!'],
+        replies: [{ say: ['بالراحة يا مايكل!', 'Bir-raa7a ya Maykil!', 'Easy, Michael!'], next: 'end' }],
+      },
+      deal2: {
+        npc: ['{استنى|استني}! أربعمية، بس {متقولش|متقوليش} لحد.', 'Istanna{|i}! Rub3umiyya, bass {ma-t2ulsh|ma-t2uliish} li-7add.', 'Wait! 400, but don\'t tell anyone.'],
+        replies: [{ say: ['اتفقنا!', 'Ittafa2na!', 'Deal!'], next: 'end' }],
+      },
+      end: { npc: ['يلا بينا! {شوف|شوفي} الأهرامات، أحلى منظر في الدنيا!', 'Yalla beena! Shoof{|i} il-ahramaat, a7la manZar fid-dunya!', 'Let\'s go! Look at the pyramids — the best view in the world!'], end: true },
+    },
+  },
+  {
+    id: 'repair',
+    title: 'Something\'s broken',
+    icon: '🔧',
+    level: 'Intermediate',
+    scene: 'home',
+    npc: 'omhassan',
+    intro: 'It\'s August, and something in your flat has stopped working. You knock on Om Hassan\'s door.',
+    nodes: {
+      start: {
+        npc: ['أيوه يا {ابني|بنتي}، خير؟', 'Aywa ya {ibni|binti}, kheir?', 'Yes, dear — what\'s the matter?'],
+        replies: [
+          { say: ['التكييف بايظ من امبارح، والحر صعب أوي.', 'It-takyiif baayiZ min imbaari7, wil-7arr Sa3b 2awi.', 'The AC has been broken since yesterday, and the heat is unbearable.'], next: 'ac' },
+          { say: ['الحنفية بتنقط طول الليل.', 'Il-7anafiyya bitna22aT Tuul il-leil.', 'The tap drips all night.'], next: 'tap' },
+          { say: ['عيد ميلاد سعيد!', '3iid milaad sa3iid!', 'Happy birthday!'], bad: 'That\'s "happy birthday"! Tell her what\'s broken: baayiZ means broken.' },
+        ],
+      },
+      ac: {
+        npc: ['يا خبر! هكلم الفني ييجي بكرة الصبح.', 'Ya khabar! Hakallim il-fanni yiigi bukra iS-Sub7.', 'Oh no! I\'ll call the technician to come tomorrow morning.'],
+        replies: [
+          { say: ['مينفعش النهارده؟ مش {قادر|قادرة} أنام من الحر.', 'Ma-yinfa3sh innaharda? Mish {2aadir|2adra} anaam mil-7arr.', 'Can\'t it be today? I can\'t sleep in this heat.'], next: 'today' },
+          { say: ['ماشي، الساعة كام؟', 'Maashi, is-saa3a kaam?', 'OK, what time?'], next: 'time' },
+        ],
+      },
+      tap: {
+        npc: ['دي حاجة بسيطة، السباك هييجي النهارده.', 'Di 7aaga basiiTa, is-sabbaak hayiigi innaharda.', 'That\'s easy — the plumber will come today.'],
+        replies: [{ say: ['شكراً يا طنط!', 'Shukran ya Tant!', 'Thank you, auntie!'], next: 'end' }],
+      },
+      today: {
+        npc: ['حاضر، هكلمه دلوقتي وأقوله ضروري. و{خد|خدي} مروحة من عندي لحد ما ييجي.', '7aaDir, hakallimu dilwa2ti w a2ullu Daruuri. W khud{|i} marwa7a min 3andi l-7add ma yiigi.', 'All right, I\'ll call him now and say it\'s urgent. And take a fan from me until he comes.'],
+        replies: [{ say: ['ربنا يخليكي! {متشكر|متشكرة} جداً.', 'Rabbina yikhalliiki! {Mutashakkir|Mutashakkira} giddan.', 'Bless you! Thank you so much.'], next: 'end' }],
+      },
+      time: {
+        npc: ['على الساعة عشرة. هتكون{|ي} في البيت؟', '3as-saa3a 3ashara. Hatkuun{|i} fil-beit?', 'Around ten. Will you be home?'],
+        replies: [
+          { say: ['أيوه، هستناه.', 'Aywa, hastannaah.', 'Yes, I\'ll wait for him.'], next: 'end' },
+          { say: ['لأ، بس ممكن يفتح بالمفتاح بتاعك.', 'La2, bass mumkin yifta7 bil-muftaa7 bitaa3ik.', 'No, but he can let himself in with your key.'], next: 'end' },
+        ],
+      },
+      end: { npc: ['ولا يهمك، ده بيتك{|ي}. لو احتجت{|ي} حاجة {كلمني|كلميني}.', 'Wala yhimm{ak|ik}, da beet{ak|ik}. Law i7tagt{|i} 7aaga {kallimni|kallimiini}.', 'Don\'t worry, this is your home. If you need anything, call me.'], end: true },
+    },
+  },
+  {
+    id: 'football',
+    title: 'Ahly or Zamalek?',
+    icon: '⚽',
+    level: 'Advanced',
+    scene: 'cafe',
+    npc: 'ahmed',
+    intro: 'A big match is on at the ahwa. Ahmed turns to you with the question every Egyptian asks.',
+    nodes: {
+      start: {
+        npc: ['{إنت|إنتي} {أهلاوي|أهلاوية} ولا {زملكاوي|زملكاوية}؟ ده أهم سؤال في مصر!', 'Inta{|i} {ahlaawi|ahlawiyya} walla {zamalkaawi|zamalkawiyya}? Da ahamm su2aal fi maSr!', 'Are you Ahly or Zamalek? That\'s the most important question in Egypt!'],
+        replies: [
+          { say: ['{أهلاوي|أهلاوية} طبعاً!', '{Ahlaawi|Ahlawiyya} Tab3an!', 'Ahly, of course!'], next: 'ahly' },
+          { say: ['{زملكاوي|زملكاوية} للأبد!', '{Zamalkaawi|Zamalkawiyya} lil-abad!', 'Zamalek forever!'], next: 'zamalek' },
+          { say: ['بصراحة مش بتابع كورة.', 'Bi-Saraa7a mish batabi3 koora.', 'Honestly, I don\'t follow football.'], next: 'neutral' },
+        ],
+      },
+      ahly: {
+        npc: ['{إنت|إنتي} {جدع|جدعة}! بس الماتش اللي فات كان وحش. رأيك{|ي} إيه في المدرب؟', 'Inta{|i} {gada3|gid3a}! Bass il-matsh illi faat kaan wi7ish. Ra2y{ak|ik} eih fil-mudarrib?', 'Good for you! But the last match was bad. What do you think of the coach?'],
+        replies: [
+          { say: ['في رأيي لازم يغير التشكيل.', 'Fi ra2yi laazim yighayyar it-tashkiil.', 'In my opinion he has to change the line-up.'], next: 'debate' },
+          { say: ['أنا {شايف|شايفة} إنه كويس، بس اللعيبة تعبانة.', 'Ana {shaayif|shayfa} innu kwayyis, bass il-la3eeba ta3baana.', 'I think he\'s good, but the players are tired.'], next: 'debate' },
+          { say: ['الكورة مدورة؟', 'Il-koora mdawwara?', 'Is the ball round?'], bad: 'He asked your opinion (ra2yak) of the coach. Start with fi ra2yi… (in my opinion…) or ana shaayif inn… (I think that…).' },
+        ],
+      },
+      zamalek: {
+        npc: ['يا ساتر! إحنا مش هنتفق خالص… بهزر! ليه الزمالك؟', 'Ya saatir! I7na mish hanittifi2 khaaliS… bahazzar! Leih iz-Zamaalik?', 'Oh no! We\'ll never agree… just kidding! Why Zamalek?'],
+        replies: [
+          { say: ['عشان الفن والحرفنة، مش بس الفوز.', '3ashaan il-fann wil-7arfana, mish bass il-fooz.', 'For the art and the skill, not just winning.'], next: 'debate' },
+          { say: ['عشان صاحبي زملكاوي وجرني معاه.', '3ashaan Sa7bi zamalkaawi w garrani ma3aah.', 'Because my friend is Zamalek and dragged me along.'], next: 'debate' },
+        ],
+      },
+      neutral: {
+        npc: ['إزاي؟! لازم تتفرج{|ي} على ماتش في القهوة مرة على الأقل!', 'Izzaay?! Laazim titfarrag{|i} 3ala matsh fil-2ahwa marra 3al-a2all!', 'What?! You have to watch a match at the ahwa at least once!'],
+        replies: [{ say: ['ماشي، بس فهمني القواعد الأول.', 'Maashi, bass fahhimni il-2awaa3id il-awwil.', 'OK, but explain the rules to me first.'], next: 'invite' }],
+      },
+      debate: {
+        npc: ['عندك{|ي} حق في دي. بس مهما حصل، الكورة في مصر حياة!', '3and{ak|ik} 7a2 fi di. Bass mahma 7aSal, il-koora fi maSr 7ayaa!', 'Fair point. But whatever happens, football in Egypt is life!'],
+        replies: [
+          { say: ['{متفق|متفقة} معاك تماماً.', '{Mittifi2|Mittif2a} ma3aak tamaaman.', 'I totally agree with you.'], next: 'invite' },
+          { say: ['معلش، أنا {شايف|شايفة} إن فيه حاجات أهم.', 'Ma3lesh, ana {shaayif|shayfa} inn fee 7agaat ahamm.', 'Sorry, but I think some things are more important.'], next: 'invite' },
+        ],
+      },
+      invite: {
+        npc: ['طب {تعالى|تعالي} نتفرج على الماتش الجاي سوا في القهوة!', 'Tab ta3aala{|i} nitfarrag 3al-matsh ig-gaay sawa fil-2ahwa!', 'Then come and watch the next match with us at the ahwa!'],
+        replies: [
+          { say: ['اتفقنا! بس أنا اللي هعزم على الشاي.', 'Ittafa2na! Bass ana illi ha3zim 3ash-shai.', 'Deal! But the tea\'s on me.'], next: 'end' },
+          { say: ['يا ريت، إمتى؟', 'Ya reit, imta?', 'I\'d love to — when?'], next: 'end' },
+        ],
+      },
+      end: { npc: ['الجمعة الساعة تسعة. {متتأخرش|متتأخريش}!', 'Il-gum3a is-saa3a tis3a. {Ma-tit2akhkharsh|Ma-tit2akhkhariish}!', 'Friday at nine. Don\'t be late!'], end: true },
+    },
+  },
 ];

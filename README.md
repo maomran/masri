@@ -5,12 +5,13 @@ No build step for the web: plain HTML, CSS and JavaScript modules.
 
 ## What's inside
 
-- **Learn**: 31 lessons in 7 units, from *Foundations* to *Speak Like a Cairene* (about 500 words and phrases).
+- **Learn**: 31 lessons in 7 units, listed down the side, from *Foundations* to *Speak Like a Cairene* (about 500 words and phrases).
   Each lesson opens on its vocabulary as flashcards: hear the word, flip for the meaning, then *I know it* or
   *Still learning*. Each lesson also has an illustrated conversation (watch it, or play one part), a quiz and short tips.
 - **Review**: words you know come back on a spaced schedule (Leitner boxes) so they stick.
-- **Talk**: 8 branching conversations — an ahwa, a taxi, meeting a friend, haggling in Khan el-Khalili, the pharmacy,
-  renting a flat, catching up with a friend, a job interview. The character speaks, you pick a reply, and the story
+- **Talk**: 16 branching conversations, from ordering at an ahwa, taking a taxi, checking into a hotel and eating
+  koshari to haggling for a camel at the pyramids, dinner with a friend's family, getting a repair done, a job interview
+  and the Ahly-or-Zamalek debate. The character speaks, you pick a reply, and the story
   follows your choice; wrong replies show a hint. Lines match the learner's gender (*3aayiz/3ayza*, *inta/inti*).
 - **Egyptian voices**: every word and line is recorded ahead of time with Microsoft's Egyptian neural voices,
   Shakir (men) and Salma (women), so it plays instantly, for free, with no key. The device's Arabic voice is only a

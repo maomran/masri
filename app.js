@@ -111,30 +111,41 @@ const knownCount = (l) => l.words.reduce((n, _, i) => n + (state.known?.[wordKey
 function renderHome() {
   const unit = UNITS.find((u) => u.id === state.settings.unit) || UNITS[0];
   const due = dueCards().length;
+  const lessons = LESSONS.filter((l) => l.unit === unit.id);
+  const words = lessons.reduce((n, l) => n + l.words.length, 0);
+  const known = lessons.reduce((n, l) => n + knownCount(l), 0);
   $view.innerHTML = `
-    <nav class="unit-tabs" aria-label="Units">
-      ${UNITS.map((u) => `<button class="unit-tab ${u.id === unit.id ? 'active' : ''}" data-u="${u.id}"><span>${u.icon}</span>${esc(u.title)}</button>`).join('')}
-    </nav>
-    ${due ? `<a class="due-pill" href="#/review">🃏 ${due} card${due > 1 ? 's' : ''} to review</a>` : ''}
-    <div class="lesson-list">
-      ${LESSONS.filter((l) => l.unit === unit.id).map((l) => {
-        const k = knownCount(l);
-        const done = k === l.words.length || state.progress[l.id]?.done;
-        return `<a class="card lesson-row ${done ? 'done' : ''}" href="#/lesson/${l.id}">
-          <span class="li">${l.icon}</span>
-          <div class="lr-main"><b>${esc(l.title)}</b>
-            <div class="bar"><i style="width:${(k / l.words.length) * 100}%"></i></div>
-            <small>${k}/${l.words.length} words</small></div>
-          <span class="lr-go">${done ? '✓' : '›'}</span>
-        </a>`;
-      }).join('')}
+    <div class="learn">
+      <nav class="unit-side" aria-label="Units">
+        ${UNITS.map((u) => `<button class="unit-tab ${u.id === unit.id ? 'active' : ''}" data-u="${u.id}"><span class="ui">${u.icon}</span><span class="ut">${esc(u.title)}</span></button>`).join('')}
+      </nav>
+      <section class="unit-main">
+        <div class="unit-head">
+          <h1>${esc(unit.title)}</h1>
+          <span class="lvl lvl-${unit.level.toLowerCase()}">${unit.level}</span>
+        </div>
+        <div class="unit-progress"><div class="bar"><i style="width:${words ? (known / words) * 100 : 0}%"></i></div><small>${known}/${words} words</small></div>
+        ${due ? `<a class="due-pill" href="#/review">🃏 ${due} card${due > 1 ? 's' : ''} to review</a>` : ''}
+        <div class="lesson-list">
+          ${lessons.map((l) => {
+            const k = knownCount(l);
+            const done = k === l.words.length || state.progress[l.id]?.done;
+            return `<a class="card lesson-row ${done ? 'done' : ''}" href="#/lesson/${l.id}">
+              <span class="li">${l.icon}</span>
+              <div class="lr-main"><b>${esc(l.title)}</b>
+                <div class="bar"><i style="width:${(k / l.words.length) * 100}%"></i></div>
+                <small>${k}/${l.words.length} words</small></div>
+              <span class="lr-go">${done ? '✓' : '›'}</span>
+            </a>`;
+          }).join('')}
+        </div>
+      </section>
     </div>`;
   $view.querySelectorAll('.unit-tab').forEach((b) => b.addEventListener('click', () => {
     state.settings.unit = b.dataset.u;
     save();
     renderHome();
   }));
-  $view.querySelector('.unit-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
 // ---------- Lesson: flashcards first ----------
