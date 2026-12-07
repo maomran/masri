@@ -1,0 +1,9 @@
+{
+  "appId": "com.maomran.masri",
+  "appName": "Masri",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0f4c5c"
+  }
+}
