@@ -1,6 +1,7 @@
 import { UNITS, LESSONS, SCENARIOS } from './lessons.js';
 import { buildSystemPrompt, tutorTurn, friendlyError } from './tutor.js';
 import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
+import { configureAudio, say, stopAudio, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
 
 // ---------- Storage ----------
 const STORE_KEY = 'masri-v1';
@@ -10,7 +11,7 @@ const defaults = {
   xp: 0,
   streak: { count: 0, last: null },
   // provider: 'gemini' (free tier) or 'claude'. apiKey is the Claude key.
-  settings: { provider: 'gemini', geminiKey: '', geminiModel: '', apiKey: '', level: 'beginner', showScript: true, rate: 0.85 },
+  settings: { provider: 'gemini', geminiKey: '', geminiModel: '', voiceSource: 'auto', deviceVoice: '', apiKey: '', level: 'beginner', showScript: true, rate: 0.85 },
 };
 let state = load();
 
@@ -64,36 +65,19 @@ function renderStats() {
 }
 
 // ---------- Speech ----------
-let arabicVoice = null;
-function pickVoice() {
-  const voices = speechSynthesis.getVoices();
-  arabicVoice = voices.find((v) => /^ar[-_]EG/i.test(v.lang))
-    || voices.find((v) => /^ar/i.test(v.lang)) || null;
-}
-if ('speechSynthesis' in window) {
-  pickVoice();
-  speechSynthesis.onvoiceschanged = pickVoice;
-}
-let warnedVoice = false;
-function speak(text) {
-  if (!('speechSynthesis' in window)) { toast('Speech is not supported in this browser.'); return; }
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = arabicVoice?.lang || 'ar-EG';
-  if (arabicVoice) u.voice = arabicVoice;
-  u.rate = state.settings.rate;
-  if (!arabicVoice && !warnedVoice) {
-    warnedVoice = true;
-    toast('No Arabic voice found on this device; add one in your system language settings for audio.', 4500);
-  }
-  speechSynthesis.speak(u);
+configureAudio(() => state.settings, toast);
+// Plays Arabic text. `who` is a character id from scenes.js (default: Ustaz Karim).
+function speak(text, who = 'karim', btn = null) {
+  btn?.classList.add('loading');
+  return say(text, { voice: CAST[who]?.voice, onStart: () => btn?.classList.remove('loading') })
+    .finally(() => btn?.classList.remove('loading'));
 }
 // Arabic-script words usually come out of TTS better than the slash-variants.
 const speakable = (ar) => ar.replace(/…/g, '').replace(/[؟?]/g, '؟');
 
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-say]');
-  if (b) { e.preventDefault(); speak(b.dataset.say); }
+  if (b) { e.preventDefault(); speak(b.dataset.say, b.dataset.who || 'karim', b); }
 });
 
 // ---------- Router ----------
@@ -204,7 +188,7 @@ function renderLesson(id) {
               <span class="tr">${esc(tr)}</span>
               <span class="en">${esc(en)}</span>
             </div>
-            <button class="say" data-say="${esc(ar)}" aria-label="Listen">🔊</button>
+            <button class="say" data-say="${esc(ar)}" data-who="${stageFor(l)[who]}" aria-label="Listen">🔊</button>
           </div>`).join('')}
       </div></details>` : ''}
 
@@ -227,19 +211,9 @@ function stageFor(l) {
   return LESSON_STAGE[l.id] || { scene: 'street', A: 'ahmed', B: 'nour' };
 }
 
-// Speaks Arabic text, then calls done (also when speech is unavailable).
-function speakThen(text, done) {
-  let finished = false;
-  const fin = () => { if (!finished) { finished = true; done(); } };
-  const fallback = setTimeout(fin, Math.max(2500, text.length * 140));
-  if (!('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = arabicVoice?.lang || 'ar-EG';
-  if (arabicVoice) u.voice = arabicVoice;
-  u.rate = state.settings.rate;
-  u.onend = () => { clearTimeout(fallback); setTimeout(fin, 500); };
-  speechSynthesis.speak(u);
+// Speaks a line as a character, then calls done.
+function speakThen(text, who, done) {
+  speak(text, who).then(done);
 }
 
 function mountStage(root, l) {
@@ -316,7 +290,7 @@ function mountStage(root, l) {
     $speech.className = `speech ${who === 'A' ? 'left' : 'right'}`;
     $speech.innerHTML = lineHTML(line);
     if (!speakIt) return;
-    speakThen(line[1], () => {
+    speakThen(line[1], st[who], () => {
       if (token !== st8.token || !st8.auto) return;
       show(i + 1);
     });
@@ -347,7 +321,7 @@ function mountStage(root, l) {
       $opts.querySelectorAll('.opt').forEach((x) => { x.disabled = true; });
       $speech.className = 'speech right';
       $speech.innerHTML = lineHTML(right);
-      speakThen(right[1], () => { if (token === st8.token) show(i + 1); });
+      speakThen(right[1], st.B, () => { if (token === st8.token) show(i + 1); });
     }));
   }
 
@@ -356,7 +330,7 @@ function mountStage(root, l) {
     $play.textContent = st8.i >= lines.length ? '↻ Again' : '▶ Play';
   }
   function play() {
-    if (st8.auto) { st8.auto = false; st8.token++; if ('speechSynthesis' in window) speechSynthesis.cancel(); stopAuto(); return; }
+    if (st8.auto) { st8.auto = false; st8.token++; stopAudio(); stopAuto(); return; }
     st8.auto = true;
     $play.textContent = '⏸ Pause';
     const from = st8.i < 0 || st8.i >= lines.length ? 0 : st8.i + (st8.started ? 1 : 0);
@@ -371,7 +345,7 @@ function mountStage(root, l) {
     if (st8.act && lines[st8.i]?.[0] === 'B' && $opts.innerHTML) return;
     stopAuto(); st8.started = true; show(Math.min(lines.length, st8.i + 1));
   });
-  root.querySelector('#stSay').addEventListener('click', () => { const ln = lines[st8.i]; if (ln) speak(ln[1]); });
+  root.querySelector('#stSay').addEventListener('click', () => { const ln = lines[st8.i]; if (ln) speak(ln[1], st[ln[0]]); });
   root.querySelector('#stEn').addEventListener('change', (e) => { st8.showEn = e.target.checked; if (lines[st8.i] && !(st8.act && lines[st8.i][0] === 'B' && $opts.innerHTML)) show(st8.i, { speakIt: false }); });
   const setMode = (act) => {
     st8.act = act;
@@ -397,7 +371,7 @@ function mountStage(root, l) {
 function buildQuestions(l) {
   const n = Math.min(10, l.words.length);
   const picks = shuffle(l.words.map((w, i) => i)).slice(0, n);
-  const canListen = 'speechSynthesis' in window;
+  const canListen = aiVoiceAvailable() || deviceVoices().length > 0;
   return picks.map((i, k) => {
     const w = l.words[i];
     const others = shuffle(l.words.map((_, j) => j).filter((j) => j !== i && l.words[j][2] !== w[2])).slice(0, 3);
@@ -796,7 +770,7 @@ function bubble(role, text) {
       <div class="tools"><button class="say" title="Listen to the Arabic">🔊</button></div></div>`;
     el.querySelector('.say').addEventListener('click', () => {
       const ar = arabicOf(el.dataset.text || text);
-      ar ? speak(ar) : toast('No Arabic in this message to read.');
+      ar ? speak(ar, chatCast(), el.querySelector('.say')) : toast('No Arabic in this message to read.');
     });
     el.dataset.text = text;
   }
@@ -909,9 +883,22 @@ function renderSettings() {
 
       <label class="switch"><input type="checkbox" id="showScript" ${s.showScript ? 'checked' : ''}> Show Arabic script in lessons</label>
 
+      <label>Voice</label>
+      <div class="provider-pick" id="voicePick">
+        <button class="seg ${s.voiceSource !== 'device' ? 'active' : ''}" data-v="auto">🇪🇬 Egyptian AI voice</button>
+        <button class="seg ${s.voiceSource === 'device' ? 'active' : ''}" data-v="device">📱 Device voice</button>
+      </div>
+      <p class="muted">${s.voiceSource !== 'device'
+        ? (s.geminiKey ? 'Uses your free Gemini key to speak with a Cairo accent, with a different voice for each character. Clips are saved so each one is only made once. If the free limit runs out, the device voice is used.' : 'Needs a free Gemini key (add it above). Until then the device voice is used.')
+        : 'Uses a voice installed on this device. Few devices have an Egyptian one: Microsoft Edge offers "Salma" and "Shakir (Egypt)", and Windows has "Hoda".'}</p>
+      <select id="deviceVoice" aria-label="Device voice">
+        <option value="">Automatic (best available)</option>
+        ${deviceVoices().map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === s.deviceVoice ? 'selected' : ''}>${isEgyptianVoice(v) ? '🇪🇬 ' : ''}${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
+      </select>
+      <p class="muted">Device voice now: ${chosenDeviceVoice() ? esc(`${chosenDeviceVoice().name} (${chosenDeviceVoice().lang})`) : 'none found — install an Arabic voice in your system settings, or use the Egyptian AI voice.'}</p>
+
       <label for="rate">Speech speed <small id="rateVal">${s.rate}×</small></label>
-      <div class="row"><input type="range" id="rate" min="0.5" max="1.2" step="0.05" value="${s.rate}"><button class="btn small" data-say="أهلاً وسهلاً، إزيك؟">🔊 Test</button></div>
-      <p class="muted">Voice: ${arabicVoice ? esc(`${arabicVoice.name} (${arabicVoice.lang})`) : 'no Arabic voice found on this device — install one in your system settings to hear words.'}</p>
+      <div class="row"><input type="range" id="rate" min="0.5" max="1.2" step="0.05" value="${s.rate}"><button class="btn small" data-say="أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟">🔊 Test</button></div>
     </div>
 
     <div class="card form">
@@ -939,6 +926,8 @@ function renderSettings() {
   $view.querySelectorAll('.clearKey').forEach((b) => b.addEventListener('click', () => {
     state.settings[PROVIDERS[b.dataset.p].keyField] = ''; save(); toast('Key removed'); renderSettings();
   }));
+  $view.querySelectorAll('#voicePick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.voiceSource = b.dataset.v; save(); renderSettings(); }));
+  document.getElementById('deviceVoice').addEventListener('change', (e) => { state.settings.deviceVoice = e.target.value; save(); renderSettings(); });
   document.getElementById('geminiModel').addEventListener('change', (e) => { state.settings.geminiModel = e.target.value.trim(); save(); });
   document.getElementById('level').addEventListener('change', (e) => { state.settings.level = e.target.value; save(); });
   document.getElementById('showScript').addEventListener('change', (e) => { state.settings.showScript = e.target.checked; save(); });

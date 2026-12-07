@@ -14,7 +14,10 @@ It is a static site with no build step, served by GitHub Pages at `https://<user
   Each lesson has grammar notes, vocabulary in Arabic script + transliteration + English, and a dialogue.
 - **Illustrated conversations**: every dialogue plays out in a drawn scene (café, street, market, pharmacy, Nile…)
   with animated characters and speech bubbles. *Your turn* mode lets you play one character and pick what they say.
-- **Audio** for every word and dialogue line, using the device's Arabic text-to-speech voice.
+- **Egyptian voice** for every word and dialogue line. With a free Gemini key, Gemini's text-to-speech speaks with a
+  Cairo accent and gives each character their own voice (clips are cached in the browser so each is made once).
+  Without a key, or when the free limit runs out, the device's best Arabic voice is used; Egyptian ones
+  ("Salma"/"Shakir" in Microsoft Edge, "Hoda" on Windows) are picked first, and a voice can be chosen in Settings.
 - **Quizzes**: meaning, "say it in Masri" and listening questions. Score 70% to complete a lesson.
 - **Flashcards** with spaced repetition: words from finished quizzes come back for review on a schedule.
 - **AI tutor**, powered by Google Gemini (free) or Claude: free conversation with Ustaz Karim, 14 illustrated role-plays from beginner to
@@ -44,6 +47,7 @@ The tutor's behaviour is in `buildSystemPrompt` in `tutor.js`; the Claude model 
 - `lessons.js`: all lesson content and role-play scenarios. Add a lesson by adding an entry to `LESSONS`.
 - `scenes.js`: the SVG scene backdrops and characters, and which scene and characters each lesson dialogue uses
 - `tutor.js`: the Gemini and Claude calls and the tutor's prompt
+- `audio.js`: speech (Gemini text-to-speech with a Cairo accent, or device voices)
 - `vendor/anthropic-sdk.js`: the Anthropic TypeScript SDK bundled for the browser. Rebuild with
   `npm i @anthropic-ai/sdk esbuild` and
   `npx esbuild tools/anthropic-entry.js --bundle --format=esm --platform=browser --minify --outfile=vendor/anthropic-sdk.js`.

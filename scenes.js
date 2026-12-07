@@ -4,21 +4,22 @@
 // ---------- Characters ----------
 // skin, shirt, hair: colors. style: short | curly | long | cap | kufi | none.
 // hijab: color. Extras: glasses, mustache, beard (color), coat, vest, galabeya.
+// voice: the Gemini text-to-speech voice used for the character's lines.
 export const CAST = {
-  karim:   { name: 'Ustaz Karim', role: 'Your tutor', skin: '#c68b59', hair: '#1d1410', style: 'short', glasses: true, mustache: true, shirt: '#16697a' },
-  ahmed:   { name: 'Ahmed', skin: '#b9794f', hair: '#1a120d', style: 'short', shirt: '#3f6fb5' },
-  nour:    { name: 'Nour', skin: '#e3b088', hijab: '#d9667f', shirt: '#f2a7b5' },
-  mona:    { name: 'Mona', skin: '#d9a06b', hair: '#3b2214', style: 'long', shirt: '#e9b949' },
-  youssef: { name: 'Youssef', skin: '#a8683f', hair: '#140d09', style: 'curly', shirt: '#2f8f5b' },
-  salma:   { name: 'Salma', skin: '#c98f5f', hijab: '#2a8c8c', shirt: '#9ad1c8' },
-  mark:    { name: 'Mark', skin: '#f1c9a5', hair: '#a8763e', style: 'short', shirt: '#e07a3f' },
-  sayed:   { name: '3am Sayed', role: 'Taxi driver', skin: '#9c6440', hair: '#8d8d8d', style: 'cap', cap: '#3a3a3a', mustache: true, shirt: '#8a8f99' },
-  mahmoud: { name: 'el-7ag Mahmoud', role: 'Shopkeeper', skin: '#b07650', hair: '#e8e4dc', style: 'kufi', beard: '#ece8e0', mustache: true, galabeya: true, shirt: '#7a5a3c' },
-  hoda:    { name: 'Dr. Hoda', role: 'Pharmacist', skin: '#d29b70', hijab: '#4b5a8a', coat: true, shirt: '#ffffff' },
-  samir:   { name: 'Samir', role: 'Waiter', skin: '#a9714b', hair: '#1a120d', style: 'short', mustache: true, vest: '#9b2d2d', shirt: '#f4f1ea' },
-  khaled:  { name: 'Ustaz Khaled', role: 'Manager', skin: '#c08158', hair: '#2a2a2a', style: 'short', glasses: true, beard: '#2a2a2a', shirt: '#2c3e50', tie: '#c0392b' },
-  omhassan:{ name: 'Om Hassan', role: 'Landlady', skin: '#b9825a', hijab: '#3a2b4a', shirt: '#5e4a72', glasses: true },
-  you:     { name: 'You', skin: '#e8b896', hair: '#4a3426', style: 'short', shirt: '#7b5ea7' },
+  karim:   { voice: 'Charon', name: 'Ustaz Karim', role: 'Your tutor', skin: '#c68b59', hair: '#1d1410', style: 'short', glasses: true, mustache: true, shirt: '#16697a' },
+  ahmed:   { voice: 'Puck', name: 'Ahmed', skin: '#b9794f', hair: '#1a120d', style: 'short', shirt: '#3f6fb5' },
+  nour:    { voice: 'Kore', name: 'Nour', skin: '#e3b088', hijab: '#d9667f', shirt: '#f2a7b5' },
+  mona:    { voice: 'Aoede', name: 'Mona', skin: '#d9a06b', hair: '#3b2214', style: 'long', shirt: '#e9b949' },
+  youssef: { voice: 'Fenrir', name: 'Youssef', skin: '#a8683f', hair: '#140d09', style: 'curly', shirt: '#2f8f5b' },
+  salma:   { voice: 'Leda', name: 'Salma', skin: '#c98f5f', hijab: '#2a8c8c', shirt: '#9ad1c8' },
+  mark:    { voice: 'Orus', name: 'Mark', skin: '#f1c9a5', hair: '#a8763e', style: 'short', shirt: '#e07a3f' },
+  sayed:   { voice: 'Charon', name: '3am Sayed', role: 'Taxi driver', skin: '#9c6440', hair: '#8d8d8d', style: 'cap', cap: '#3a3a3a', mustache: true, shirt: '#8a8f99' },
+  mahmoud: { voice: 'Orus', name: 'el-7ag Mahmoud', role: 'Shopkeeper', skin: '#b07650', hair: '#e8e4dc', style: 'kufi', beard: '#ece8e0', mustache: true, galabeya: true, shirt: '#7a5a3c' },
+  hoda:    { voice: 'Kore', name: 'Dr. Hoda', role: 'Pharmacist', skin: '#d29b70', hijab: '#4b5a8a', coat: true, shirt: '#ffffff' },
+  samir:   { voice: 'Puck', name: 'Samir', role: 'Waiter', skin: '#a9714b', hair: '#1a120d', style: 'short', mustache: true, vest: '#9b2d2d', shirt: '#f4f1ea' },
+  khaled:  { voice: 'Fenrir', name: 'Ustaz Khaled', role: 'Manager', skin: '#c08158', hair: '#2a2a2a', style: 'short', glasses: true, beard: '#2a2a2a', shirt: '#2c3e50', tie: '#c0392b' },
+  omhassan:{ voice: 'Aoede', name: 'Om Hassan', role: 'Landlady', skin: '#b9825a', hijab: '#3a2b4a', shirt: '#5e4a72', glasses: true },
+  you:     { voice: 'Zephyr', name: 'You', skin: '#e8b896', hair: '#4a3426', style: 'short', shirt: '#7b5ea7' },
 };
 
 export function avatar(id, cls = '') {

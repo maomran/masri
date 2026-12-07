@@ -389,3 +389,4 @@ input[type=range] { flex: 1; accent-color: var(--teal); }
 .key-row { display: grid; gap: 4px; padding: 8px 0; border-top: 1px dashed var(--line); }
 .key-row.inactive { opacity: .6; }
 .form details input { width: 100%; margin-top: 6px; }
+.say.loading, .btn.loading { animation: pulse .8s infinite; opacity: .7; }
