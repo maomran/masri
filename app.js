@@ -2,7 +2,7 @@ import { UNITS, LESSONS, SCENARIOS } from './lessons.js';
 import { buildSystemPrompt, tutorTurn, friendlyError, testGemini, cleanModelName } from './tutor.js';
 import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
 import { CONVERSATIONS, forGender } from './conversations.js';
-import { configureAudio, say, stopAudio, preload, recordedCount, testVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
+import { configureAudio, say, stopAudio, preload, recordedCount, lastVoice, testVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
 
 // ---------- Storage ----------
 const STORE_KEY = 'masri-v1';
@@ -1130,8 +1130,10 @@ function renderSettings() {
       </select>
       <p class="muted">Device voice now: ${chosenDeviceVoice() ? esc(`${chosenDeviceVoice().name} (${chosenDeviceVoice().lang})`) : 'none found — install an Arabic voice in your system settings, or use the Egyptian AI voice.'}</p>
 
-      <label for="rate">Speech speed <small id="rateVal">${s.rate}×</small></label>
-      <div class="row"><input type="range" id="rate" min="0.5" max="1.2" step="0.05" value="${s.rate}"><button class="btn small" data-say="أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟">🔊 Test</button></div>
+      <div class="row"><button class="btn small" id="testShakir">🔊 Test Shakir</button><button class="btn small" id="testSalma">🔊 Test Salma</button></div>
+      <p class="muted" id="playedWith"></p>
+      <label for="rate">Device voice speed <small id="rateVal">${s.rate}×</small></label>
+      <input type="range" id="rate" min="0.5" max="1.2" step="0.05" value="${s.rate}">
     </div>
 
     <div class="card form">
@@ -1163,6 +1165,13 @@ function renderSettings() {
     const el = document.getElementById('recInfo');
     if (el) el.textContent = n ? `Recorded Egyptian clips: ✓ ${n} ready (Shakir and Salma)` : 'Recorded Egyptian clips: not loaded (offline, or still being recorded). The other voices are used until then.';
   });
+  for (const [id, who] of [['testShakir', 'karim'], ['testSalma', 'salma']]) {
+    document.getElementById(id).addEventListener('click', (e) => {
+      speak('أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟', who, e.currentTarget).then(() => {
+        document.getElementById('playedWith').textContent = `Played with: ${lastVoice()}`;
+      });
+    });
+  }
   $view.querySelectorAll('#genderPick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.gender = b.dataset.gp; save(); renderSettings(); }));
   $view.querySelectorAll('#voicePick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.voiceSource = b.dataset.v; save(); renderSettings(); }));
   document.getElementById('deviceVoice').addEventListener('change', (e) => { state.settings.deviceVoice = e.target.value; save(); renderSettings(); });

@@ -15,7 +15,9 @@ from pathlib import Path
 import edge_tts
 
 VOICES = {"shakir": "ar-EG-ShakirNeural", "salma": "ar-EG-SalmaNeural"}
-RATE = "-10%"  # a little slower, for learners
+RATE = "+0%"  # natural speed; slowing it down makes it sound robotic
+# Change VERSION to record every clip again (e.g. after changing how text is spoken).
+VERSION = "2"
 ROOT = Path(__file__).resolve().parent.parent / "audio"
 
 
@@ -25,7 +27,7 @@ async def record(item, sem, failed):
         for attempt in range(4):
             try:
                 tmp = path.with_suffix(".tmp")
-                await edge_tts.Communicate(item["text"], VOICES[item["voice"]], rate=RATE).save(str(tmp))
+                await edge_tts.Communicate(item.get("say") or item["text"], VOICES[item["voice"]], rate=RATE).save(str(tmp))
                 if tmp.stat().st_size < 500:
                     raise RuntimeError("empty audio")
                 tmp.replace(path)
@@ -42,6 +44,15 @@ async def main():
     items = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     for v in VOICES:
         (ROOT / v).mkdir(parents=True, exist_ok=True)
+
+    stamp_file = ROOT / "voice-settings.json"
+    stamp = {"version": VERSION, "rate": RATE, "voices": VOICES}
+    if not stamp_file.exists() or json.loads(stamp_file.read_text()) != stamp:
+        print("Voice settings changed: recording every clip again")
+        for v in VOICES:
+            for f in (ROOT / v).glob("*.mp3"):
+                f.unlink()
+    stamp_file.write_text(json.dumps(stamp), encoding="utf-8")
 
     wanted = {(i["voice"], i["key"]) for i in items}
     for v in VOICES:

@@ -9,30 +9,38 @@ import { audioKey, canon } from '../audiokey.js';
 export const speakable = (ar) => ar.replace(/…/g, '').replace(/[؟?]/g, '؟');
 const voiceOf = (who) => (CAST[who]?.g === 'f' ? 'salma' : 'shakir');
 
+// Cairo speech says ق as a glottal stop (2ahwa, not qahwa), but the voices
+// read it as a q. Unless the transliteration has a q, the text sent to the
+// voice spells it the way it is said: أ at the start of a word, else ء.
+export function pronounce(ar, tr = '') {
+  if (/q/i.test(tr) || ar.trim().length < 2) return ar; // keep single letters as written
+  return ar.replace(/(^|[\s،؟!.]|ال|وال|بال|فال|لل)ق/g, '$1أ').replace(/ق/g, 'ء');
+}
+
 const out = new Map();
-const add = (text, voice) => {
+const add = (text, voice, tr) => {
   const t = canon(text);
   if (!/[؀-ۿ]/.test(t)) return;
   const key = audioKey(t);
-  out.set(`${voice}/${key}`, { key, voice, text: t });
+  out.set(`${voice}/${key}`, { key, voice, text: t, say: pronounce(t, tr) });
 };
 
-// Settings test phrase, read by Ustaz Karim.
-add('أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟', 'shakir');
+// Settings test phrase, in both voices.
+for (const v of ['shakir', 'salma']) add('أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟', v, 'Ahlan wa sahlan, izzayyak? 3aamil eih innaharda?');
 
 for (const l of LESSONS) {
-  for (const w of l.words) add(speakable(w[0]), 'shakir');
+  for (const w of l.words) add(speakable(w[0]), 'shakir', w[1]);
   const st = LESSON_STAGE[l.id] || { A: 'ahmed', B: 'nour' };
-  for (const [who, ar] of l.dialogue || []) add(ar, voiceOf(st[who]));
+  for (const [who, ar, tr] of l.dialogue || []) add(ar, voiceOf(st[who]), tr);
 }
 
 for (const c of CONVERSATIONS) {
   for (const node of Object.values(c.nodes)) {
     for (const g of ['m', 'f']) {
-      add(forGender(node.npc[0], g), voiceOf(c.npc));
-      for (const r of node.replies || []) add(forGender(r.say[0], g), g === 'f' ? 'salma' : 'shakir');
+      add(forGender(node.npc[0], g), voiceOf(c.npc), forGender(node.npc[1], g));
+      for (const r of node.replies || []) add(forGender(r.say[0], g), g === 'f' ? 'salma' : 'shakir', forGender(r.say[1], g));
     }
   }
 }
 
-process.stdout.write(JSON.stringify([...out.values()], null, 0));
+if (import.meta.url === `file://${process.argv[1]}`) process.stdout.write(JSON.stringify([...out.values()], null, 0));

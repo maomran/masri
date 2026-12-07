@@ -273,13 +273,14 @@ export async function say(text, { voice = 'Charon', gender = 'm', onStart } = {}
         if (myTurn !== say.turn) return;
         onStart?.();
         // Clips are recorded a little slow; the speed slider nudges them.
-        const speed = Math.min(1.2, Math.max(0.8, rate / 0.85));
+        // Played at natural speed: changing the speed of a clip changes its pitch.
         try {
-          await playBlob(blob, speed);
+          await playBlob(blob);
         } catch {
           if (myTurn !== say.turn) return;
-          await playElement(blob, speed);
+          await playElement(blob);
         }
+        say.last = `recorded ${url.includes('/salma/') ? 'Salma' : 'Shakir'} (Egyptian)`;
         return;
       } catch {
         if (myTurn !== say.turn) return;
@@ -292,6 +293,7 @@ export async function say(text, { voice = 'Charon', gender = 'm', onStart } = {}
       if (myTurn !== say.turn) return;
       onStart?.();
       await playBlob(blob);
+      say.last = `Gemini AI voice (${voice})`;
       return;
     } catch (err) {
       if (myTurn !== say.turn) return;
@@ -309,7 +311,11 @@ export async function say(text, { voice = 'Charon', gender = 'm', onStart } = {}
   }
   onStart?.();
   await playDevice(text, rate);
+  const dv = chosenDeviceVoice();
+  say.last = dv ? `device voice: ${dv.name}` : 'no voice available';
 }
+// Which voice the last line was spoken with, for Settings.
+export const lastVoice = () => say.last || '';
 
 // Makes one fresh clip and plays it, for the Settings test button.
 export async function testVoice() {
