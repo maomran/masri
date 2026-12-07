@@ -1,1 +1,1 @@
-{"version": "2", "rate": "+0%", "voices": {"shakir": "ar-EG-ShakirNeural", "salma": "ar-EG-SalmaNeural"}}
+{"edge": {"version": "2", "rate": "+0%", "voices": {"shakir": "ar-EG-ShakirNeural", "salma": "ar-EG-SalmaNeural"}}, "gemini": {"version": "1", "prompt": "Read this aloud the way a friendly person from Cairo talks: everyday Egyptian Arabic (Masri), natural relaxed pace, warm and expressive, not formal Arabic and not slow. Say \u0642 as a glottal stop and \u062c as a hard g. Read only the Arabic text, exactly as written, nothing else:\n{text}"}}
