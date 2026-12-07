@@ -1121,7 +1121,7 @@ function renderSettings() {
         <button class="seg ${s.voiceSource === 'device' ? 'active' : ''}" data-v="device">📱 Device voice</button>
       </div>
       <p class="muted">${s.voiceSource !== 'device'
-        ? `Lessons and Talk practice play recordings made ahead of time, so they start instantly with no key: Gemini voices with a Cairo accent, a different one for each character (Microsoft's Egyptian voices, Shakir and Salma, fill any gaps). The AI tutor's replies ${s.geminiKey ? 'are read with your Gemini key in a Cairo accent' : 'use the device voice (or a Cairo-accent AI voice if you add a free Gemini key)'}.`
+        ? `Lessons and Talk practice play recordings of Microsoft's Egyptian voices, Shakir (men) and Salma (women): instant and free, no key needed. The AI tutor's replies ${s.geminiKey ? 'are read with your Gemini key in a Cairo accent' : 'use the device voice (or a Cairo-accent AI voice if you add a free Gemini key)'}.`
         : 'Uses a voice installed on this device. Few devices have an Egyptian one: Microsoft Edge offers "Salma" and "Shakir (Egypt)", and Windows has "Hoda".'}</p>
       <p class="muted" id="recInfo">Recorded Egyptian clips: checking…</p>
       <select id="deviceVoice" aria-label="Device voice">
