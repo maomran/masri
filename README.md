@@ -5,14 +5,17 @@ No build step for the web: plain HTML, CSS and JavaScript modules.
 
 ## What's inside
 
-- **Learn**: 31 lessons in 7 units, switched by level (Beginner · Intermediate · Advanced), from *Foundations* to *Speak Like a Cairene* (about 500 words and phrases).
+- **Learn**: 31 lessons in 7 units, from *Foundations* to *Speak Like a Cairene* (about 500 words and phrases), laid out
+  as a journey down Egypt: Alexandria, Cairo, Khan el-Khalili, Giza, the Nile, Luxor and Abu Simbel, with the lessons
+  as stops along the river. A *List* view shows them by level (Beginner · Intermediate · Advanced) instead.
   Each lesson opens on its vocabulary as flashcards: hear the word, flip for the meaning, then *I know it* or
   *Still learning*. Each lesson also has an illustrated conversation (watch it, or play one part), a quiz and short tips.
 - **Review**: words you know come back on a spaced schedule (Leitner boxes) so they stick.
 - **Talk**: 16 branching conversations, from ordering at an ahwa, taking a taxi, checking into a hotel and eating
   koshari to haggling for a camel at the pyramids, dinner with a friend's family, getting a repair done, a job interview
-  and the Ahly-or-Zamalek debate. The character speaks, you pick a reply, and the story
-  follows your choice; wrong replies show a hint. Lines match the learner's gender (*3aayiz/3ayza*, *inta/inti*).
+  and the Ahly-or-Zamalek debate. Each plays like a short video: the camera cuts to whoever is speaking, subtitles
+  light up word by word, and on your turn it stops for you to pick a reply or say it out loud (the mic works in
+  browsers with speech recognition, such as Chrome and Safari). The story follows your choice; wrong replies show a hint. Lines match the learner's gender (*3aayiz/3ayza*, *inta/inti*).
 - **Egyptian voices**: every word and line is recorded ahead of time with Microsoft's Egyptian neural voices,
   Shakir (men) and Salma (women), so it plays instantly, for free, with no key. The device's Arabic voice is only a
   last resort.
@@ -22,6 +25,7 @@ No build step for the web: plain HTML, CSS and JavaScript modules.
 
 - `index.html`, `styles.css`, `app.js`: the app (hash routing, Learn, flashcards, quizzes, Review, Talk, Settings)
 - `lessons.js`: the units and lessons. Add a lesson by adding an entry to `LESSONS`.
+- `map.js`: draws the Learn map (river, landmarks, lesson stops).
 - `conversations.js`: the Talk scripts. `{m|f}` in a line picks the form for a male or female learner.
 - `scenes.js`: the SVG scenes and characters, and which characters each lesson conversation uses
 - `audio.js`: plays the recorded clips, or the device voice when there is none

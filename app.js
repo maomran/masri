@@ -1,6 +1,7 @@
 import { UNITS, LESSONS } from './lessons.js';
 import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
 import { CONVERSATIONS, forGender } from './conversations.js';
+import { mapHTML } from './map.js';
 import { configureAudio, say, stopAudio, preload, recordedCount, lastVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice } from './audio.js';
 
 // ---------- Storage ----------
@@ -13,7 +14,7 @@ const defaults = {
   talks: {},             // conversationId -> { stars: 1..3 }
   known: {},             // wordKey -> true once a flashcard is marked "I know it"
   // unit: the unit open on the Learn tab. gender: how the learner is addressed in Talk.
-  settings: { unit: 'basics', voiceSource: 'auto', deviceVoice: '', showScript: true, rate: 0.85, gender: '' },
+  settings: { learnView: 'map', unit: 'basics', voiceSource: 'auto', deviceVoice: '', showScript: true, rate: 0.85, gender: '' },
 };
 let state = load();
 
@@ -119,16 +120,58 @@ const lessonArt = (l) => {
   return `${sceneSVG(st.scene)}${avatar(st.A, 'art-a')}${avatar(st.B, 'art-b')}`;
 };
 
+function learnHead(known, total) {
+  const v = state.settings.learnView === 'list' ? 'list' : 'map';
+  return `
+    <header class="page-head">
+      <div><h1>Learn</h1><p>Egyptian Arabic, word by word</p></div>
+      <span class="total-pill"><b>${known}</b> / ${total} learned</span>
+    </header>
+    <div class="view-toggle" role="tablist">
+      <button class="${v === 'map' ? 'active' : ''}" data-view="map">🗺️ Map</button>
+      <button class="${v === 'list' ? 'active' : ''}" data-view="list">☰ List</button>
+    </div>`;
+}
+function wireLearnHead() {
+  $view.querySelectorAll('.view-toggle button').forEach((b) => b.addEventListener('click', () => {
+    state.settings.learnView = b.dataset.view;
+    save();
+    renderHome();
+  }));
+}
+
 function renderHome() {
+  if (state.settings.learnView === 'list') return renderList();
+  const allWords = LESSONS.reduce((n, l) => n + l.words.length, 0);
+  const allKnown = LESSONS.reduce((n, l) => n + knownCount(l), 0);
+  const isDone = (l) => knownCount(l) === l.words.length || !!state.progress[l.id]?.done;
+  const current = LESSONS.find((l) => !isDone(l));
+  const due = dueCards().length;
+  $view.innerHTML = `
+    ${learnHead(allKnown, allWords)}
+    ${due ? `<a class="due-pill" href="#/review">🃏 ${due} card${due > 1 ? 's' : ''} to review</a>` : ''}
+    <div class="map-wrap" id="mapWrap"></div>`;
+  wireLearnHead();
+  const wrap = document.getElementById('mapWrap');
+  const draw = () => {
+    wrap.innerHTML = mapHTML({ units: UNITS, lessons: LESSONS, width: wrap.clientWidth, knownCount, isDone, currentId: current?.id, esc });
+  };
+  draw();
+  renderHome.lastWidth = wrap.clientWidth;
+  wrap.querySelector('.map-stop.current')?.scrollIntoView({ block: 'center' });
+}
+window.addEventListener('resize', () => {
+  const wrap = document.getElementById('mapWrap');
+  if (wrap && Math.abs(wrap.clientWidth - (renderHome.lastWidth || 0)) > 30) renderHome();
+});
+
+function renderList() {
   const level = UNITS.find((u) => u.id === state.settings.unit)?.level || 'Beginner';
   const due = dueCards().length;
   const allWords = LESSONS.reduce((n, l) => n + l.words.length, 0);
   const allKnown = LESSONS.reduce((n, l) => n + knownCount(l), 0);
   $view.innerHTML = `
-    <header class="page-head">
-      <div><h1>Learn</h1><p>Egyptian Arabic, word by word</p></div>
-      <span class="total-pill"><b>${allKnown}</b> / ${allWords} learned</span>
-    </header>
+    ${learnHead(allKnown, allWords)}
     <div class="seg-switch" role="tablist">
       ${LEVELS.map(([lv]) => `<button role="tab" aria-selected="${lv === level}" class="seg-item ${lv === level ? 'active' : ''}" data-lv="${lv}">${lv}</button>`).join('')}
     </div>
@@ -157,6 +200,7 @@ function renderHome() {
     save();
     renderHome();
   }));
+  wireLearnHead();
 }
 
 // ---------- Lesson: flashcards first ----------
@@ -504,6 +548,30 @@ function renderTalk(id) {
   });
 }
 
+// Plays a conversation like an interactive video: the camera moves to whoever
+// is speaking, subtitles appear word by word, and the film pauses on your turn.
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+// Arabic words, without vowel marks or punctuation, for matching what was said.
+function arWords(s) {
+  return s.replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[^ء-ي\s]/g, ' ').split(/\s+/).filter(Boolean);
+}
+function matchScore(heard, target) {
+  const h = new Set(arWords(heard));
+  const t = arWords(target);
+  return t.length ? t.filter((w) => h.has(w)).length / t.length : 0;
+}
+// The most lines the learner can go through, for the progress bar.
+function longestPath(c, key = 'start', seen = new Set()) {
+  const n = c.nodes[key];
+  if (!n || n.end || seen.has(key)) return 1;
+  seen.add(key);
+  const best = Math.max(...n.replies.filter((r) => r.next).map((r) => longestPath(c, r.next, seen)));
+  seen.delete(key);
+  return 1 + best;
+}
+
 function playTalk(id) {
   const c = CONVERSATIONS.find((x) => x.id === id);
   if (!c) { location.hash = '#/talk'; return; }
@@ -515,49 +583,82 @@ function playTalk(id) {
   const g = state.settings.gender;
   const me = youId();
   const L = (line) => line.map((x) => forGender(x, g)); // [ar, tr, en] for this learner
-  talk = { c, node: 'start', mistakes: 0, log: [], showEn: true, token: 0, said: [] };
+  talk = { c, node: 'start', mistakes: 0, log: [], showEn: true, token: 0, said: [], steps: 0, total: longestPath(c), playing: null, paused: false };
   const t = talk;
 
   $view.innerHTML = `
-    <a class="back" href="#/talk">← Conversations</a>
-    <div class="section-head"><h1>${c.icon} ${esc(c.title)}</h1><span class="lvl lvl-${c.level.toLowerCase()}">${c.level}</span></div>
-    <p class="muted">${esc(c.intro)}</p>
-    <div class="stage">
-      ${sceneSVG(c.scene)}
-      <div class="actor left">${avatar(c.npc)}<span class="tag">${esc(CAST[c.npc].name)}</span></div>
-      <div class="actor right">${avatar(me)}<span class="tag">You</span></div>
-      <div class="speech hidden" id="speech"></div>
-    </div>
-    <div class="talk-hint" id="hint" hidden></div>
-    <div class="stage-options" id="opts"></div>
-    <div class="stage-controls">
-      <button class="icon-btn" id="tRestart" title="Start again">⏮</button>
-      <button class="icon-btn" id="tSay" title="Hear it again">🔊</button>
-      <label class="switch"><input type="checkbox" id="tEn" ${t.showEn ? 'checked' : ''}> English</label>
-    </div>
-    <details class="talk-log-wrap" open><summary>Transcript</summary><div class="talk-log" id="log"></div></details>`;
+    <div class="vp">
+      <div class="vp-screen" id="vpScreen">
+        <div class="vp-cam" id="vpCam">
+          ${sceneSVG(c.scene)}
+          <div class="vp-actor left" id="actNpc">${avatar(c.npc)}</div>
+          <div class="vp-actor right" id="actMe">${avatar(me)}</div>
+        </div>
+        <div class="vp-shade"></div>
+        <div class="vp-top">
+          <a class="vp-btn" href="#/talk" aria-label="Close">✕</a>
+          <div class="vp-progress"><i id="vpProg"></i></div>
+          <button class="vp-btn" id="vpCC" aria-label="English subtitles">EN</button>
+        </div>
+        <div class="vp-turn" id="vpTurn" hidden>🎬 Your turn</div>
+        <div class="vp-captions">
+          <span class="vp-name" id="vpName" hidden></span>
+          <div class="vp-sub" id="vpSub"></div>
+        </div>
+        <button class="vp-cover" id="vpCover">
+          <span class="vp-play">▶</span>
+          <b>${c.icon} ${esc(c.title)}</b>
+          <small>${esc(c.intro)}</small>
+        </button>
+      </div>
+      <div class="vp-bar">
+        <button class="icon-btn" id="vpReplay" title="Hear that line again">↺</button>
+        <button class="icon-btn" id="vpPause" title="Pause">⏸</button>
+        <div class="vp-title"><b>${esc(CAST[c.npc].name)}</b><small>${c.level}</small></div>
+        <button class="icon-btn" id="vpRestart" title="Start again">⏮</button>
+      </div>
+      <div class="talk-hint" id="hint" hidden></div>
+      <div class="vp-choices" id="opts"></div>
+      <details class="talk-log-wrap"><summary>Transcript</summary><div class="talk-log" id="log"></div></details>
+    </div>`;
 
-  const $speech = document.getElementById('speech');
-  const $opts = document.getElementById('opts');
-  const $hint = document.getElementById('hint');
-  const $log = document.getElementById('log');
-  const actors = { npc: $view.querySelector('.actor.left'), me: $view.querySelector('.actor.right') };
-  let lastSaid = null; // [text, who] for the 🔊 button
+  const $ = (sel) => document.getElementById(sel);
+  const $cam = $('vpCam');
+  const $sub = $('vpSub');
+  const $name = $('vpName');
+  const $opts = $('opts');
+  const $hint = $('hint');
+  const $log = $('log');
+  const actors = { npc: $('actNpc'), me: $('actMe') };
 
-  const lineHTML = ([ar, tr, en]) => `
-    ${state.settings.showScript ? `<span class="ar" dir="rtl" lang="ar">${esc(ar)}</span>` : ''}
-    <span class="tr">${esc(tr)}</span>
-    ${t.showEn ? `<span class="en">${esc(en)}</span>` : ''}`;
-
-  function setSpeaker(who) {
+  function camera(who) {
+    $cam.className = `vp-cam ${who ? `f-${who}` : ''}`;
     actors.npc.classList.toggle('talking', who === 'npc');
     actors.me.classList.toggle('talking', who === 'me');
-    actors.npc.classList.toggle('dim', who === 'me');
-    actors.me.classList.toggle('dim', who === 'npc');
   }
-  function bubble(who, line) {
-    $speech.className = `speech ${who === 'npc' ? 'left' : 'right'}`;
-    $speech.innerHTML = lineHTML(line);
+  function progress() {
+    $('vpProg').style.width = `${Math.min(100, (t.steps / t.total) * 100)}%`;
+  }
+  // Subtitle with the Arabic words lighting up as they are spoken.
+  function subtitle(who, [ar, tr, en]) {
+    $name.hidden = false;
+    $name.textContent = who === 'npc' ? CAST[c.npc].name : 'You';
+    $name.className = `vp-name ${who}`;
+    const words = ar.split(/\s+/);
+    $sub.innerHTML = `
+      ${state.settings.showScript ? `<span class="ar" dir="rtl" lang="ar">${words.map((w) => `<span class="w">${esc(w)}</span>`).join(' ')}</span>` : ''}
+      <span class="tr">${esc(tr)}</span>
+      ${t.showEn ? `<span class="en">${esc(en)}</span>` : ''}`;
+    $sub.classList.remove('in');
+    void $sub.offsetWidth;
+    $sub.classList.add('in');
+  }
+  function karaoke(ar) {
+    const ws = [...$sub.querySelectorAll('.w')];
+    if (!ws.length) return;
+    const each = Math.max(220, (ar.length * 70) / ws.length);
+    const token = t.token;
+    ws.forEach((w, i) => setTimeout(() => { if (token === t.token) w.classList.add('on'); }, i * each));
   }
   function logLine(who, line) {
     t.log.push({ who, line });
@@ -572,43 +673,55 @@ function playTalk(id) {
           <span class="tr">${esc(line[1])}</span>${t.showEn ? `<span class="en">${esc(line[2])}</span>` : ''}</div>
       </div>`).join('');
   }
-  function speakAs(who, line, done) {
-    const id = who === 'npc' ? c.npc : me;
-    lastSaid = [line[0], id];
-    setSpeaker(who);
-    const token = t.token;
-    speak(line[0], id).then(() => { if (token === t.token && t === talk) done?.(); });
+
+  // Plays one line: camera, subtitle, voice; then calls done.
+  function play(who, line, done) {
+    t.playing = { who, line, done };
+    t.paused = false;
+    $('vpPause').textContent = '⏸';
+    const token = ++t.token;
+    camera(who);
+    subtitle(who, line);
+    speak(line[0], who === 'npc' ? c.npc : me).then(() => {
+      if (token !== t.token || t !== talk) return;
+      $sub.querySelectorAll('.w').forEach((w) => w.classList.add('on'));
+      actors[who].classList.remove('talking');
+      t.playing = null;
+      setTimeout(() => { if (token === t.token && t === talk) done?.(); }, 350);
+    });
+    karaoke(line[0]);
   }
 
   function showNode(key) {
     t.node = key;
+    t.steps++;
+    progress();
     const node = c.nodes[key];
     const npcLine = L(node.npc);
     $opts.innerHTML = '';
     $hint.hidden = true;
-    bubble('npc', npcLine);
+    $('vpTurn').hidden = true;
     logLine('npc', npcLine);
-    // Fetch the learner's possible replies while the character talks.
     (node.replies || []).forEach((r) => preload(forGender(r.say[0], g), CAST[me].g, CAST[me].voice));
-    speakAs('npc', npcLine, () => (node.end ? finish() : showReplies(node)));
-    if (!node.end) setTimeout(() => { if (t.node === key && !$opts.innerHTML && t === talk) showReplies(node); }, 400);
+    play('npc', npcLine, () => (node.end ? finish() : yourTurn(node)));
   }
 
-  function showReplies(node) {
-    if ($opts.innerHTML) return;
+  function yourTurn(node) {
+    camera(null);
+    $('vpTurn').hidden = false;
     const replies = shuffle(node.replies);
     replies.forEach((r) => { if (r.next) preload(forGender(c.nodes[r.next].npc[0], g), CAST[c.npc].g, CAST[c.npc].voice); });
-    $opts.innerHTML = `<p class="hint">What do you say?</p>` + replies.map((r, k) => {
+    $opts.innerHTML = replies.map((r, k) => {
       const [ar, tr, en] = L(r.say);
       return `<button class="opt" data-k="${k}">
         <span class="tr">${esc(tr)}</span>
         ${state.settings.showScript ? `<span class="ar small" dir="rtl" lang="ar">${esc(ar)}</span>` : ''}
         ${t.showEn ? `<span class="en small">${esc(en)}</span>` : ''}
       </button>`;
-    }).join('');
-    $opts.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => {
-      const r = replies[Number(b.dataset.k)];
-      const line = L(r.say);
+    }).join('') + (SpeechRec ? '<button class="btn vp-mic" id="vpMic">🎤 Say it out loud</button>' : '');
+    const pick = (k) => {
+      const r = replies[k];
+      const b = $opts.querySelector(`.opt[data-k="${k}"]`);
       if (r.bad) {
         t.mistakes++;
         b.classList.add('wrong');
@@ -618,26 +731,54 @@ function playTalk(id) {
         return;
       }
       b.classList.add('right');
-      $opts.querySelectorAll('.opt').forEach((x) => { x.disabled = true; });
+      $opts.querySelectorAll('button').forEach((x) => { x.disabled = true; });
       $hint.hidden = true;
+      $('vpTurn').hidden = true;
+      const line = L(r.say);
       t.said.push(line);
-      bubble('me', line);
       logLine('me', line);
-      speakAs('me', line, () => { $opts.innerHTML = ''; showNode(r.next); });
-    }));
+      play('me', line, () => { $opts.innerHTML = ''; showNode(r.next); });
+    };
+    $opts.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => pick(Number(b.dataset.k))));
+    $('vpMic')?.addEventListener('click', (e) => listen(e.currentTarget, replies, pick));
+  }
+
+  // Lets the learner say their reply; picks the option that best matches.
+  function listen(btn, replies, pick) {
+    const rec = new SpeechRec();
+    rec.lang = 'ar-EG';
+    rec.maxAlternatives = 5;
+    rec.interimResults = false;
+    btn.textContent = '🎙️ Listening…';
+    btn.classList.add('live');
+    stopAudio();
+    rec.onresult = (e) => {
+      const heard = [...e.results[0]].map((a) => a.transcript);
+      let best = { k: -1, s: 0 };
+      replies.forEach((r, k) => {
+        const s = Math.max(...heard.map((h) => matchScore(h, forGender(r.say[0], g))));
+        if (s > best.s) best = { k, s };
+      });
+      if (best.s >= 0.5) pick(best.k);
+      else toast(`Heard "${heard[0]}" — try again, or tap your answer.`, 3500);
+    };
+    rec.onerror = (e) => toast(e.error === 'not-allowed' ? 'Microphone access was refused.' : 'Didn\'t catch that — try again or tap your answer.', 3000);
+    rec.onend = () => { btn.textContent = '🎤 Say it out loud'; btn.classList.remove('live'); };
+    rec.start();
   }
 
   function finish() {
-    setSpeaker(null);
+    camera(null);
+    t.steps = t.total;
+    progress();
     const stars = t.mistakes === 0 ? 3 : t.mistakes <= 2 ? 2 : 1;
     const prev = state.talks?.[c.id]?.stars || 0;
     state.talks = { ...(state.talks || {}), [c.id]: { stars: Math.max(prev, stars) } };
     addXp(10 + stars * 5);
+    $('vpScreen').insertAdjacentHTML('beforeend', `<div class="vp-end"><div class="stars big">${starsOf(stars)}</div><b>${stars === 3 ? 'Mumtaaz! ممتاز' : stars === 2 ? 'Shaater! شاطر' : 'Kwayyis! كويس'}</b></div>`);
     const others = CONVERSATIONS.filter((x) => x.id !== c.id && !state.talks[x.id]).slice(0, 2);
     $opts.innerHTML = `
       <div class="card result talk-end">
-        <div class="stars big">${starsOf(stars)}</div>
-        <b>${stars === 3 ? 'Mumtaaz! ممتاز' : stars === 2 ? 'Shaater! شاطر' : 'Kwayyis! كويس'}</b>
         <p class="muted">${t.mistakes ? `${t.mistakes} slip${t.mistakes > 1 ? 's' : ''} along the way` : 'No mistakes!'} · +${10 + stars * 5} points</p>
         <h3>Phrases you used</h3>
         <ul class="missed">${t.said.map((l) => `<li><button class="say" data-say="${esc(l[0])}" data-who="${me}">🔊</button><b>${esc(l[1])}</b><span>${esc(l[2])}</span></li>`).join('')}</ul>
@@ -646,25 +787,40 @@ function playTalk(id) {
           ${others.map((x) => `<a class="btn primary" href="#/talk/${x.id}">${x.icon} ${esc(x.title)}</a>`).join('')}
         </div>
       </div>`;
-    document.getElementById('tAgain').addEventListener('click', () => playTalk(id));
+    $('tAgain').addEventListener('click', () => playTalk(id));
   }
 
-  document.getElementById('tRestart').addEventListener('click', () => { stopAudio(); t.token++; playTalk(id); });
-  document.getElementById('tSay').addEventListener('click', () => { if (lastSaid) speak(lastSaid[0], lastSaid[1]); });
-  document.getElementById('tEn').addEventListener('change', (e) => {
-    t.showEn = e.target.checked;
-    renderLog();
-    const node = c.nodes[t.node];
-    if ($opts.querySelector('.opt:not([disabled])')) { $opts.innerHTML = ''; showReplies(node); }
-    const last = t.log[t.log.length - 1];
-    if (last) bubble(last.who, last.line);
+  $('vpCover').addEventListener('click', (e) => { e.currentTarget.remove(); showNode('start'); });
+  $('vpRestart').addEventListener('click', () => { stopAudio(); t.token++; playTalk(id); });
+  $('vpReplay').addEventListener('click', () => {
+    const last = t.playing || (t.log.length && { who: t.log[t.log.length - 1].who, line: t.log[t.log.length - 1].line, done: null });
+    if (!last) return;
+    if (t.playing) play(last.who, last.line, last.done);
+    else { const tok = t.token; camera(last.who); speak(last.line[0], last.who === 'npc' ? c.npc : me).then(() => { if (tok === t.token) camera(null); }); }
   });
-
+  $('vpPause').addEventListener('click', (e) => {
+    if (t.playing && !t.paused) {
+      t.paused = true;
+      t.token++;
+      stopAudio();
+      camera(null);
+      e.currentTarget.textContent = '▶';
+    } else if (t.paused && t.playing) {
+      play(t.playing.who, t.playing.line, t.playing.done);
+    }
+  });
+  $('vpCC').addEventListener('click', (e) => {
+    t.showEn = !t.showEn;
+    e.currentTarget.classList.toggle('off', !t.showEn);
+    $sub.querySelector('.en')?.toggleAttribute('hidden', !t.showEn);
+    if (t.showEn && !$sub.querySelector('.en') && t.log.length) {
+      $sub.insertAdjacentHTML('beforeend', `<span class="en">${esc(t.log[t.log.length - 1].line[2])}</span>`);
+    }
+    $opts.querySelectorAll('.opt .en').forEach((x) => x.toggleAttribute('hidden', !t.showEn));
+    renderLog();
+  });
   preload(forGender(c.nodes.start.npc[0], g), CAST[c.npc].g, CAST[c.npc].voice);
-  $speech.className = 'speech center';
-  $speech.innerHTML = `<b>▶ Ready?</b><small>${esc(CAST[c.npc].name)} speaks first</small>`;
-  $opts.innerHTML = '<button class="btn primary big-start" id="tStart">▶ Start the conversation</button>';
-  document.getElementById('tStart').addEventListener('click', () => { $opts.innerHTML = ''; showNode('start'); });
+  progress();
 }
 
 // ---------- Quiz ----------
