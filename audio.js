@@ -75,12 +75,14 @@ async function cachePut(key, blob) {
   try { await (await caches.open('masri-tts-v1')).put(key, new Response(blob)); } catch { /* ignore */ }
 }
 
-async function aiAudio(text, voiceName) {
-  const key = `https://masri.local/tts/${voiceName}/${encodeURIComponent(text)}`;
-  const cached = await cacheGet(key);
+async function aiAudio(text, voiceName, noCache = false) {
+  const slowKey = (getSettings().rate || 0.85) < 0.8 ? 'slow' : 'normal';
+  const key = `https://masri.local/tts/${voiceName}/${slowKey}/${encodeURIComponent(text)}`;
+  const cached = noCache ? null : await cacheGet(key);
   if (cached) return cached;
 
-  const prompt = `Say this in a natural, friendly Egyptian Arabic accent, the way people speak in Cairo (Masri, not formal Arabic: pronounce ق as a glottal stop and ج as a hard g). Read only the Arabic:\n${text}`;
+  const slow = (getSettings().rate || 0.85) < 0.8;
+  const prompt = `Say this${slow ? ' slowly and clearly, for a learner,' : ''} in a natural, friendly Egyptian Arabic accent, the way people speak in Cairo (Masri, not formal Arabic: pronounce ق as a glottal stop and ج as a hard g). Read only the Arabic:\n${text}`;
   const body = JSON.stringify({
     contents: [{ parts: [{ text: prompt }] }],
     generationConfig: {
@@ -89,22 +91,22 @@ async function aiAudio(text, voiceName) {
     },
   });
   const models = [...new Set([getSettings().ttsModel, ttsModel, ...TTS_MODELS].filter(Boolean))];
-  let res;
+  let res = null;
+  let lastErr = null;
   for (const m of models) {
     res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': getSettings().geminiKey },
       body,
     });
-    if (res.status !== 404) { if (res.ok) ttsModel = m; break; }
-  }
-  if (!res.ok) {
+    if (res.ok) { ttsModel = m; break; }
     let msg = '';
     try { msg = (await res.json()).error?.message || ''; } catch { /* not JSON */ }
-    const err = new Error(msg || `HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
+    lastErr = Object.assign(new Error(msg || `HTTP ${res.status}`), { status: res.status, model: m });
+    // Busy, rate-limited or missing models fall through to the next one.
+    if (![404, 429, 500, 503].includes(res.status)) break;
   }
+  if (!res?.ok) throw lastErr;
   const data = await res.json();
   const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
   if (!part) throw new Error('no audio in reply');
@@ -122,16 +124,40 @@ export function stopAudio() {
   if ('speechSynthesis' in window) speechSynthesis.cancel();
 }
 
-function playBlob(blob, rate) {
+// iPhone Safari only lets sound start inside a tap, but the AI clip arrives
+// a moment later. An AudioContext unlocked by any tap can play it then.
+let ctx = null;
+function unlockAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  if (!ctx) {
+    ctx = new AC();
+    // Play even when the iPhone's silent switch is on (Safari 17+).
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* ignore */ }
+  }
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+}
+for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) {
+  document.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+}
+
+async function playBlob(blob) {
+  unlockAudio();
+  if (!ctx) throw new Error('Web Audio not supported');
+  const data = await blob.arrayBuffer();
+  const buffer = await new Promise((ok, fail) => {
+    const p = ctx.decodeAudioData(data, ok, fail);
+    p?.catch?.(fail);
+  });
+  if (ctx.state !== 'running') await ctx.resume();
   return new Promise((resolve) => {
-    const url = URL.createObjectURL(blob);
-    const a = new Audio(url);
-    a.playbackRate = Math.max(0.6, rate + 0.15);
-    const done = () => { URL.revokeObjectURL(url); resolve(); };
-    current = { stop: () => { a.pause(); done(); } };
-    a.onended = done;
-    a.onerror = done;
-    a.play().catch(done);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ctx.destination);
+    const done = () => resolve();
+    src.onended = done;
+    current = { stop: () => { try { src.stop(); } catch { /* already stopped */ } done(); } };
+    src.start();
   });
 }
 
@@ -168,16 +194,16 @@ export async function say(text, { voice = 'Charon', onStart } = {}) {
       const blob = await aiAudio(text, voice);
       if (myTurn !== say.turn) return;
       onStart?.();
-      await playBlob(blob, rate);
+      await playBlob(blob);
       return;
     } catch (err) {
       if (myTurn !== say.turn) return;
       if (err.status === 429) {
         aiPausedUntil = Date.now() + 10 * 60 * 1000;
         notify('The free Egyptian AI voice limit is used up for now; using the device voice instead.', 5000);
-      } else if (err.status === 400 || err.status === 403) {
-        aiPausedUntil = Date.now() + 10 * 60 * 1000;
-        notify(`Egyptian AI voice unavailable (${err.message.slice(0, 80)}); using the device voice.`, 5000);
+      } else if (err.status) {
+        aiPausedUntil = Date.now() + 5 * 60 * 1000;
+        notify(`Egyptian AI voice unavailable (${err.status}: ${err.message.slice(0, 90)}); using the device voice.`, 6000);
       } else {
         aiPausedUntil = Date.now() + 60 * 1000;
         notify('Could not load the Egyptian AI voice; using the device voice.', 3500);
@@ -186,4 +212,15 @@ export async function say(text, { voice = 'Charon', onStart } = {}) {
   }
   onStart?.();
   await playDevice(text, rate);
+}
+
+// Makes one fresh clip and plays it, for the Settings test button.
+export async function testVoice() {
+  try {
+    const blob = await aiAudio('أهلاً وسهلاً، إزيك؟', 'Charon', true);
+    await playBlob(blob);
+    return { ok: true, model: ttsModel };
+  } catch (err) {
+    return { ok: false, model: err.model, error: `${err.status || ''} ${err.message}`.trim() };
+  }
 }

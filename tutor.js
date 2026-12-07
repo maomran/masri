@@ -96,25 +96,29 @@ async function geminiTurn({ apiKey, model, system, history, onText, signal }) {
     contents: history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: textOf(m.content) }] })),
     generationConfig: { temperature: 0.8, maxOutputTokens: 4096 },
   });
+  // Busy (5xx), rate-limited (429) or missing (404) models fall through to
+  // the next one; free-tier limits are counted per model.
   const models = [...new Set([model, geminiWorking, ...GEMINI_MODELS].filter(Boolean))];
-  let res;
-  for (const m of models) {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-      body,
-      signal,
-    });
-    if (res.status !== 404) { if (res.ok) geminiWorking = m; break; }
+  let res = null;
+  let lastErr = null;
+  outer: for (const m of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        body,
+        signal,
+      });
+      if (res.ok) { geminiWorking = m; break outer; }
+      let msg = `HTTP ${res.status}`;
+      try { msg = (await res.json()).error?.message || msg; } catch { /* not JSON */ }
+      lastErr = Object.assign(new Error(msg), { status: res.status, provider: 'gemini', model: m });
+      if (![404, 429, 500, 503].includes(res.status)) throw lastErr;
+      if (res.status >= 500 && attempt === 0) { await new Promise((r) => setTimeout(r, 1200)); continue; }
+      break;
+    }
   }
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`;
-    try { msg = (await res.json()).error?.message || msg; } catch { /* not JSON */ }
-    const err = new Error(msg);
-    err.status = res.status;
-    err.provider = 'gemini';
-    throw err;
-  }
+  if (!res?.ok) throw lastErr;
 
   // Read the server-sent events: each "data:" line is a JSON chunk.
   const reader = res.body.getReader();
@@ -148,6 +152,19 @@ async function geminiTurn({ apiKey, model, system, history, onText, signal }) {
   }
   history.push({ role: 'assistant', content: text });
   return text;
+}
+
+export const geminiModelInUse = () => geminiWorking;
+
+// One short request, to check a key and model from Settings.
+export async function testGemini(apiKey, model) {
+  const history = [{ role: 'user', content: 'Reply with just: أهلاً' }];
+  try {
+    const text = await geminiTurn({ apiKey, model, system: 'You are a test. Follow the instruction.', history, onText: () => {} });
+    return { ok: true, model: geminiWorking, text };
+  } catch (err) {
+    return { ok: false, model: err.model, error: `${err.status || ''} ${err.message}`.trim() };
+  }
 }
 
 // ---------- Claude ----------
@@ -190,7 +207,7 @@ export function friendlyError(err) {
     if (status === 403) return `Gemini refused this key: ${m}`;
     if (status === 404) return 'None of the Gemini models are available. Set a current model name in ⚙️ Settings.';
     if (status === 400 && /location|region|not supported/i.test(m)) return 'The free Gemini API is not available in your country. Try a Claude key in ⚙️ Settings.';
-    if (status >= 500) return 'Gemini is busy right now. Try again in a minute.';
+    if (status >= 500) return `Gemini is busy right now (${status}: ${m.slice(0, 120)}). Try again in a minute.`;
     return `Gemini error: ${m}`;
   }
   if (status === 401) return 'Your API key was rejected. Check it in ⚙️ Settings.';

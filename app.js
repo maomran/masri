@@ -1,7 +1,7 @@
 import { UNITS, LESSONS, SCENARIOS } from './lessons.js';
-import { buildSystemPrompt, tutorTurn, friendlyError } from './tutor.js';
+import { buildSystemPrompt, tutorTurn, friendlyError, testGemini } from './tutor.js';
 import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
-import { configureAudio, say, stopAudio, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
+import { configureAudio, say, stopAudio, testVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
 
 // ---------- Storage ----------
 const STORE_KEY = 'masri-v1';
@@ -871,6 +871,7 @@ function renderSettings() {
           </form>
         </div>`).join('')}
       <p class="muted">Keys are stored only in this browser and sent only to Google or Anthropic. Free Gemini key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Claude key: <a href="https://platform.claude.com/" target="_blank" rel="noopener">platform.claude.com</a>.</p>
+      ${s.geminiKey ? '<button type="button" class="btn small" id="testGemini">🔧 Test Gemini (chat + voice)</button><pre class="test-out" id="testOut" hidden></pre>' : ''}
       <details><summary class="muted">Advanced: Gemini model</summary>
         <input id="geminiModel" type="text" placeholder="automatic (gemini-flash-latest)" value="${esc(s.geminiModel)}" spellcheck="false">
         <p class="muted">Leave empty unless Google retires the default model.</p>
@@ -928,6 +929,19 @@ function renderSettings() {
   }));
   $view.querySelectorAll('#voicePick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.voiceSource = b.dataset.v; save(); renderSettings(); }));
   document.getElementById('deviceVoice').addEventListener('change', (e) => { state.settings.deviceVoice = e.target.value; save(); renderSettings(); });
+  document.getElementById('testGemini')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const out = document.getElementById('testOut');
+    btn.disabled = true;
+    out.hidden = false;
+    out.textContent = 'Testing chat…';
+    const chat = await testGemini(s.geminiKey, s.geminiModel.trim());
+    out.textContent = chat.ok ? `Chat: ✓ works (${chat.model})` : `Chat: ✗ ${chat.error}${chat.model ? ` [${chat.model}]` : ''}`;
+    out.textContent += '\nTesting voice…';
+    const v = await testVoice();
+    out.textContent = out.textContent.replace('Testing voice…', v.ok ? `Voice: ✓ works (${v.model}) — you should have heard "ahlan wa sahlan"` : `Voice: ✗ ${v.error}${v.model ? ` [${v.model}]` : ''}`);
+    btn.disabled = false;
+  });
   document.getElementById('geminiModel').addEventListener('change', (e) => { state.settings.geminiModel = e.target.value.trim(); save(); });
   document.getElementById('level').addEventListener('change', (e) => { state.settings.level = e.target.value; save(); });
   document.getElementById('showScript').addEventListener('change', (e) => { state.settings.showScript = e.target.checked; save(); });

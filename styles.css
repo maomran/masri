@@ -390,3 +390,4 @@ input[type=range] { flex: 1; accent-color: var(--teal); }
 .key-row.inactive { opacity: .6; }
 .form details input { width: 100%; margin-top: 6px; }
 .say.loading, .btn.loading { animation: pulse .8s infinite; opacity: .7; }
+.test-out { white-space: pre-wrap; font-size: .82rem; background: color-mix(in srgb, var(--line) 50%, transparent); padding: 8px 10px; border-radius: 8px; margin: 0; }
