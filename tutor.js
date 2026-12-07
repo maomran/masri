@@ -1,6 +1,6 @@
-// AI conversation tutor, powered by Claude.
+// AI conversation tutor. Two providers: Google Gemini (free tier) or Claude.
 // The learner's own API key is kept in this browser (localStorage) and sent
-// straight to Anthropic; there is no server in between.
+// straight to Google or Anthropic; there is no server in between.
 
 const MODEL = 'claude-opus-5-5';
 
@@ -72,9 +72,86 @@ function contentForHistory(content) {
   return content.filter((b, i) => i >= lastFallback || !drop.has(b.type));
 }
 
-// Streams one tutor turn. `history` is the Messages API message list (it is
-// appended to in place when the reply finishes). Calls onText(fullTextSoFar).
-export async function tutorTurn({ apiKey, system, history, onText, signal }) {
+// Streams one tutor turn with the chosen provider. `history` is a list of
+// { role: 'user' | 'assistant', content } turns; the reply is appended to it.
+// Calls onText(fullTextSoFar) as text arrives.
+export async function tutorTurn({ provider, apiKey, model, system, history, onText, signal }) {
+  if (provider === 'gemini') return geminiTurn({ apiKey, model, system, history, onText, signal });
+  return claudeTurn({ apiKey, system, history, onText, signal });
+}
+
+// ---------- Google Gemini ----------
+// Model aliases tried in order; a model Google has retired (404) falls through
+// to the next. A model set in Settings is tried first.
+const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.0-flash'];
+let geminiWorking = null;
+
+const textOf = (content) => (typeof content === 'string'
+  ? content
+  : content.filter((b) => b.type === 'text').map((b) => b.text).join(''));
+
+async function geminiTurn({ apiKey, model, system, history, onText, signal }) {
+  const body = JSON.stringify({
+    system_instruction: { parts: [{ text: system }] },
+    contents: history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: textOf(m.content) }] })),
+    generationConfig: { temperature: 0.8, maxOutputTokens: 4096 },
+  });
+  const models = [...new Set([model, geminiWorking, ...GEMINI_MODELS].filter(Boolean))];
+  let res;
+  for (const m of models) {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body,
+      signal,
+    });
+    if (res.status !== 404) { if (res.ok) geminiWorking = m; break; }
+  }
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try { msg = (await res.json()).error?.message || msg; } catch { /* not JSON */ }
+    const err = new Error(msg);
+    err.status = res.status;
+    err.provider = 'gemini';
+    throw err;
+  }
+
+  // Read the server-sent events: each "data:" line is a JSON chunk.
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let text = '';
+  let blocked = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith('data:')) continue;
+      let chunk;
+      try { chunk = JSON.parse(line.slice(5)); } catch { continue; }
+      if (chunk.promptFeedback?.blockReason) blocked = chunk.promptFeedback.blockReason;
+      const cand = chunk.candidates?.[0];
+      for (const part of cand?.content?.parts || []) {
+        if (part.text && !part.thought) { text += part.text; onText(text); }
+      }
+      if (cand?.finishReason && !['STOP', 'MAX_TOKENS'].includes(cand.finishReason) && !text) blocked = cand.finishReason;
+    }
+  }
+  if (!text) {
+    throw new Error(blocked
+      ? 'Gemini declined to answer that. Try rephrasing, or start a new chat.'
+      : 'Gemini sent an empty reply. Try again.');
+  }
+  history.push({ role: 'assistant', content: text });
+  return text;
+}
+
+// ---------- Claude ----------
+async function claudeTurn({ apiKey, system, history, onText, signal }) {
   const client = await getClient(apiKey);
   const stream = client.beta.messages.stream(
     {
@@ -106,6 +183,16 @@ export async function tutorTurn({ apiKey, system, history, onText, signal }) {
 
 export function friendlyError(err) {
   const status = err?.status;
+  if (err?.provider === 'gemini') {
+    const m = err.message || '';
+    if (/api key not valid|API_KEY_INVALID/i.test(m) || status === 401) return 'Your Gemini API key was rejected. Check it in ⚙️ Settings.';
+    if (status === 429) return 'Gemini\'s free limit is used up for now. Wait a minute (or until tomorrow for the daily limit) and try again.';
+    if (status === 403) return `Gemini refused this key: ${m}`;
+    if (status === 404) return 'None of the Gemini models are available. Set a current model name in ⚙️ Settings.';
+    if (status === 400 && /location|region|not supported/i.test(m)) return 'The free Gemini API is not available in your country. Try a Claude key in ⚙️ Settings.';
+    if (status >= 500) return 'Gemini is busy right now. Try again in a minute.';
+    return `Gemini error: ${m}`;
+  }
   if (status === 401) return 'Your API key was rejected. Check it in ⚙️ Settings.';
   if (status === 403) return 'This API key is not allowed to use the model. Check your Anthropic Console account.';
   if (status === 429) return 'Too many requests right now (rate limit). Wait a moment and try again.';

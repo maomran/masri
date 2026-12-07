@@ -9,14 +9,18 @@ const defaults = {
   srs: {},               // wordKey -> { box: 1..5, due: timestamp }
   xp: 0,
   streak: { count: 0, last: null },
-  settings: { apiKey: '', level: 'beginner', showScript: true, rate: 0.85 },
+  // provider: 'gemini' (free tier) or 'claude'. apiKey is the Claude key.
+  settings: { provider: 'gemini', geminiKey: '', geminiModel: '', apiKey: '', level: 'beginner', showScript: true, rate: 0.85 },
 };
 let state = load();
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY));
-    return { ...defaults, ...s, settings: { ...defaults.settings, ...(s?.settings || {}) } };
+    const settings = { ...defaults.settings, ...(s?.settings || {}) };
+    // People who saved a Claude key before Gemini was added keep using Claude.
+    if (!s?.settings?.provider && s?.settings?.apiKey) settings.provider = 'claude';
+    return { ...defaults, ...s, settings };
   } catch {
     return structuredClone(defaults);
   }
@@ -572,6 +576,26 @@ function renderReview() {
 }
 
 // ---------- AI Tutor ----------
+const PROVIDERS = {
+  gemini: {
+    name: 'Google Gemini', badge: 'Free', keyField: 'geminiKey', placeholder: 'AIza…', company: 'Google',
+    steps: `<li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with a Google account.</li>
+      <li>Click <b>Create API key</b> and copy it (it starts with <code>AIza</code>). No credit card needed.</li>
+      <li>Paste it here.</li>`,
+    note: 'The free tier has daily limits, and Google may use free-tier conversations to improve its products.',
+  },
+  claude: {
+    name: 'Claude (Anthropic)', badge: 'Paid', keyField: 'apiKey', placeholder: 'sk-ant-…', company: 'Anthropic',
+    steps: `<li>Create an account at <a href="https://platform.claude.com/" target="_blank" rel="noopener">platform.claude.com</a> and add some credit.</li>
+      <li>Create an API key (it starts with <code>sk-ant-</code>).</li>
+      <li>Paste it here.</li>`,
+    note: 'Pay as you go: a typical practice chat costs a few cents to tens of cents.',
+  },
+};
+const provider = () => (PROVIDERS[state.settings.provider] ? state.settings.provider : 'gemini');
+const activeKey = () => state.settings[PROVIDERS[provider()].keyField];
+const mask = (k) => (k ? `${k.slice(0, 6)}…${k.slice(-4)}` : 'not set');
+
 let chat = null;       // { mode, scenarioId, lessonId, history: [], view: [] }
 let abortCtl = null;
 
@@ -608,36 +632,14 @@ function arabicOf(text) {
 }
 
 function renderTutor(mode, arg) {
-  const key = state.settings.apiKey;
+  const key = activeKey();
   if (mode === 'lesson' && arg) startChat('lesson', { lessonId: arg });
   else if (mode === 'roleplay' && arg) startChat('roleplay', { scenarioId: arg });
   else if (mode === 'free' || mode === 'grammar') startChat(mode, {});
   else if (mode && !chat) location.hash = '#/tutor';
 
   if (!key) {
-    $view.innerHTML = `
-      <div class="card setup">
-        <span class="big-icon">🧑‍🏫</span>
-        <h1>Meet Ustaz Karim</h1>
-        <p>Your AI tutor chats with you in Egyptian Arabic, corrects your mistakes kindly, role-plays real situations, and answers grammar questions. It is powered by Claude.</p>
-        <ol>
-          <li>Create a free account at <a href="https://platform.claude.com/" target="_blank" rel="noopener">platform.claude.com</a> and add some credit.</li>
-          <li>Create an API key (it starts with <code>sk-ant-</code>).</li>
-          <li>Paste it here. It is saved only in this browser and sent only to Anthropic.</li>
-        </ol>
-        <form id="keyForm" class="row">
-          <input id="keyInput" type="password" placeholder="sk-ant-…" autocomplete="off" required>
-          <button class="btn primary">Save</button>
-        </form>
-        <p class="muted">The lessons, quizzes and flashcards work without a key.</p>
-      </div>`;
-    document.getElementById('keyForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      state.settings.apiKey = document.getElementById('keyInput').value.trim();
-      save();
-      toast('Key saved ✓');
-      route();
-    });
+    renderKeySetup();
     return;
   }
 
@@ -647,6 +649,40 @@ function renderTutor(mode, arg) {
     return;
   }
   renderChat();
+}
+
+function renderKeySetup() {
+  const pid = provider();
+  const p = PROVIDERS[pid];
+  $view.innerHTML = `
+    <div class="card setup">
+      ${avatar('karim', 'setup-avatar')}
+      <h1>Meet Ustaz Karim</h1>
+      <p>Your AI tutor chats with you in Egyptian Arabic, corrects your mistakes kindly, role-plays real situations, and answers grammar questions.</p>
+      <p class="muted">Choose which AI to use. You only need one key.</p>
+      <div class="provider-pick">
+        ${Object.entries(PROVIDERS).map(([id, x]) => `<button class="seg ${id === pid ? 'active' : ''}" data-p="${id}">${x.name} · <b>${x.badge}</b></button>`).join('')}
+      </div>
+      <ol>${p.steps}</ol>
+      <form id="keyForm" class="row">
+        <input id="keyInput" type="password" placeholder="${p.placeholder}" autocomplete="off" required>
+        <button class="btn primary">Save</button>
+      </form>
+      <p class="muted">${p.note} Your key is saved only in this browser and sent only to ${p.company}.</p>
+      <p class="muted">The lessons, conversations, quizzes and flashcards work without a key.</p>
+    </div>`;
+  $view.querySelectorAll('.provider-pick .seg').forEach((b) => b.addEventListener('click', () => {
+    state.settings.provider = b.dataset.p;
+    save();
+    renderTutor();
+  }));
+  document.getElementById('keyForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    state.settings[p.keyField] = document.getElementById('keyInput').value.trim();
+    save();
+    toast('Key saved ✓');
+    route();
+  });
 }
 
 function renderTutorHome() {
@@ -792,7 +828,9 @@ async function send(text, { hidden = false } = {}) {
 
   try {
     const reply = await tutorTurn({
-      apiKey: state.settings.apiKey,
+      provider: provider(),
+      apiKey: activeKey(),
+      model: state.settings.geminiModel.trim(),
       system,
       history: current.history,
       signal: ctl.signal,
@@ -841,17 +879,28 @@ function setupMic(btn, input) {
 // ---------- Settings ----------
 function renderSettings() {
   const s = state.settings;
-  const masked = s.apiKey ? `${s.apiKey.slice(0, 10)}…${s.apiKey.slice(-4)}` : 'not set';
+  const pid = provider();
   $view.innerHTML = `
     <h1>Settings</h1>
     <div class="card form">
-      <label>Anthropic API key <small>(for the AI tutor — currently: ${esc(masked)})</small></label>
-      <form id="keyForm" class="row">
-        <input id="keyInput" type="password" placeholder="sk-ant-…" autocomplete="off">
-        <button class="btn primary">Save</button>
-        ${s.apiKey ? '<button type="button" class="btn ghost" id="clearKey">Remove</button>' : ''}
-      </form>
-      <p class="muted">Stored only in this browser and sent only to Anthropic. Get one at <a href="https://platform.claude.com/" target="_blank" rel="noopener">platform.claude.com</a>.</p>
+      <label>AI tutor</label>
+      <div class="provider-pick">
+        ${Object.entries(PROVIDERS).map(([id, x]) => `<button class="seg ${id === pid ? 'active' : ''}" data-p="${id}">${x.name} · <b>${x.badge}</b></button>`).join('')}
+      </div>
+      ${Object.entries(PROVIDERS).map(([id, x]) => `
+        <div class="key-row ${id === pid ? '' : 'inactive'}">
+          <small>${x.name} key: <b>${esc(mask(s[x.keyField]))}</b></small>
+          <form class="row keyForm" data-p="${id}">
+            <input type="password" placeholder="${x.placeholder}" autocomplete="off">
+            <button class="btn primary small">Save</button>
+            ${s[x.keyField] ? `<button type="button" class="btn ghost small clearKey" data-p="${id}">Remove</button>` : ''}
+          </form>
+        </div>`).join('')}
+      <p class="muted">Keys are stored only in this browser and sent only to Google or Anthropic. Free Gemini key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Claude key: <a href="https://platform.claude.com/" target="_blank" rel="noopener">platform.claude.com</a>.</p>
+      <details><summary class="muted">Advanced: Gemini model</summary>
+        <input id="geminiModel" type="text" placeholder="automatic (gemini-flash-latest)" value="${esc(s.geminiModel)}" spellcheck="false">
+        <p class="muted">Leave empty unless Google retires the default model.</p>
+      </details>
 
       <label for="level">Tutor level</label>
       <select id="level">
@@ -876,13 +925,21 @@ function renderSettings() {
       <p class="muted"><b>2</b> = ء / ق (glottal stop) · <b>3</b> = ع · <b>7</b> = ح · <b>kh</b> = خ · <b>gh</b> = غ · <b>sh</b> = ش · doubled vowels (aa, ee, oo) are long. Capital S, T, D mark the "heavy" letters ص ط ض.</p>
     </div>`;
 
-  document.getElementById('keyForm').addEventListener('submit', (e) => {
+  $view.querySelectorAll('.provider-pick .seg').forEach((b) => b.addEventListener('click', () => {
+    state.settings.provider = b.dataset.p; save(); toast(`AI tutor: ${PROVIDERS[b.dataset.p].name}`); renderSettings();
+  }));
+  $view.querySelectorAll('.keyForm').forEach((f) => f.addEventListener('submit', (e) => {
     e.preventDefault();
-    const v = document.getElementById('keyInput').value.trim();
+    const v = f.querySelector('input').value.trim();
     if (!v) return;
-    state.settings.apiKey = v; save(); toast('Key saved ✓'); renderSettings();
-  });
-  document.getElementById('clearKey')?.addEventListener('click', () => { state.settings.apiKey = ''; save(); toast('Key removed'); renderSettings(); });
+    state.settings[PROVIDERS[f.dataset.p].keyField] = v;
+    state.settings.provider = f.dataset.p;
+    save(); toast('Key saved ✓'); renderSettings();
+  }));
+  $view.querySelectorAll('.clearKey').forEach((b) => b.addEventListener('click', () => {
+    state.settings[PROVIDERS[b.dataset.p].keyField] = ''; save(); toast('Key removed'); renderSettings();
+  }));
+  document.getElementById('geminiModel').addEventListener('change', (e) => { state.settings.geminiModel = e.target.value.trim(); save(); });
   document.getElementById('level').addEventListener('change', (e) => { state.settings.level = e.target.value; save(); });
   document.getElementById('showScript').addEventListener('change', (e) => { state.settings.showScript = e.target.checked; save(); });
   document.getElementById('rate').addEventListener('input', (e) => { state.settings.rate = Number(e.target.value); document.getElementById('rateVal').textContent = `${e.target.value}×`; save(); });

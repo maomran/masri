@@ -17,7 +17,7 @@ It is a static site with no build step, served by GitHub Pages at `https://<user
 - **Audio** for every word and dialogue line, using the device's Arabic text-to-speech voice.
 - **Quizzes**: meaning, "say it in Masri" and listening questions. Score 70% to complete a lesson.
 - **Flashcards** with spaced repetition: words from finished quizzes come back for review on a schedule.
-- **AI tutor**, powered by Claude: free conversation with Ustaz Karim, 14 illustrated role-plays from beginner to
+- **AI tutor**, powered by Google Gemini (free) or Claude: free conversation with Ustaz Karim, 14 illustrated role-plays from beginner to
   advanced (café, taxi, haggling, renting a flat, job interview, debate at the ahwa…), practice for any lesson, and grammar Q&A. It corrects mistakes and shows every sentence in
   Arabic script, transliteration and English. You can type in English, Franco (`izzayyak`) or Arabic, or speak
   into the mic in browsers that support speech recognition (Chrome, Edge).
@@ -25,18 +25,25 @@ It is a static site with no build step, served by GitHub Pages at `https://<user
 
 ## AI tutor setup
 
-The tutor uses each learner's own Anthropic API key: open **AI Tutor** or **Settings** and paste a key from
-[platform.claude.com](https://platform.claude.com/). The key is stored only in that browser's localStorage and is
-sent only to `api.anthropic.com`. The lessons, quizzes and flashcards work without a key.
+The tutor runs on the learner's own key, chosen in **AI Tutor** or **Settings**:
 
-The model is set in `tutor.js` (`MODEL`); the tutor's behaviour is in `buildSystemPrompt`.
+- **Google Gemini (free):** create a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) with a Google
+  account, no card needed. The free tier has daily limits, and Google may use free-tier conversations to improve its products.
+  The app uses the `gemini-flash-latest` model and falls back to other Flash models if Google retires it; a model name can
+  also be set under *Settings → Advanced*.
+- **Claude (paid):** create a key at [platform.claude.com](https://platform.claude.com/) and add credit.
+
+Keys are stored only in that browser's localStorage and sent only to Google or Anthropic. The lessons, conversations,
+quizzes and flashcards work without a key.
+
+The tutor's behaviour is in `buildSystemPrompt` in `tutor.js`; the Claude model is `MODEL` there.
 
 ## Files
 
 - `index.html`, `styles.css`, `app.js`: the app (hash routing, lessons, quizzes, flashcards, chat UI)
 - `lessons.js`: all lesson content and role-play scenarios. Add a lesson by adding an entry to `LESSONS`.
 - `scenes.js`: the SVG scene backdrops and characters, and which scene and characters each lesson dialogue uses
-- `tutor.js`: the Claude calls and the tutor's prompt
+- `tutor.js`: the Gemini and Claude calls and the tutor's prompt
 - `vendor/anthropic-sdk.js`: the Anthropic TypeScript SDK bundled for the browser. Rebuild with
   `npm i @anthropic-ai/sdk esbuild` and
   `npx esbuild tools/anthropic-entry.js --bundle --format=esm --platform=browser --minify --outfile=vendor/anthropic-sdk.js`.
