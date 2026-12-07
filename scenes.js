@@ -16,12 +16,12 @@ export const CAST = {
   mark:    { g: 'm', voice: 'Orus', name: 'Mark', skin: '#f1c9a5', hair: '#a8763e', style: 'short', shirt: '#e07a3f' },
   sayed:   { g: 'm', voice: 'Charon', name: '3am Sayed', role: 'Taxi driver', skin: '#9c6440', hair: '#8d8d8d', style: 'cap', cap: '#3a3a3a', mustache: true, shirt: '#8a8f99' },
   mahmoud: { g: 'm', voice: 'Orus', name: 'el-7ag Mahmoud', role: 'Shopkeeper', skin: '#b07650', hair: '#e8e4dc', style: 'kufi', beard: '#ece8e0', mustache: true, galabeya: true, shirt: '#7a5a3c' },
-  hoda:    { g: 'f', voice: 'Kore', name: 'Dr. Hoda', role: 'Pharmacist', skin: '#d29b70', hijab: '#4b5a8a', coat: true, shirt: '#ffffff' },
+  hoda:    { g: 'f', voice: 'Sulafat', name: 'Dr. Hoda', role: 'Pharmacist', skin: '#d29b70', hijab: '#4b5a8a', coat: true, shirt: '#ffffff' },
   samir:   { g: 'm', voice: 'Puck', name: 'Samir', role: 'Waiter', skin: '#a9714b', hair: '#1a120d', style: 'short', mustache: true, vest: '#9b2d2d', shirt: '#f4f1ea' },
   khaled:  { g: 'm', voice: 'Fenrir', name: 'Ustaz Khaled', role: 'Manager', skin: '#c08158', hair: '#2a2a2a', style: 'short', glasses: true, beard: '#2a2a2a', shirt: '#2c3e50', tie: '#c0392b' },
   omhassan:{ g: 'f', voice: 'Aoede', name: 'Om Hassan', role: 'Landlady', skin: '#b9825a', hijab: '#3a2b4a', shirt: '#5e4a72', glasses: true },
-  youf:    { g: 'f', voice: 'Leda', name: 'You', skin: '#e8b896', hair: '#4a3426', style: 'long', shirt: '#7b5ea7' },
-  you:     { g: 'm', voice: 'Zephyr', name: 'You', skin: '#e8b896', hair: '#4a3426', style: 'short', shirt: '#7b5ea7' },
+  youf:    { g: 'f', voice: 'Zephyr', name: 'You', skin: '#e8b896', hair: '#4a3426', style: 'long', shirt: '#7b5ea7' },
+  you:     { g: 'm', voice: 'Iapetus', name: 'You', skin: '#e8b896', hair: '#4a3426', style: 'short', shirt: '#7b5ea7' },
 };
 
 export function avatar(id, cls = '') {

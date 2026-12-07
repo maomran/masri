@@ -68,14 +68,17 @@ export async function recordedCount() {
   return manifestCount;
 }
 
-// The clip for this text, in the wanted voice if there is one, else the other.
-async function recordedUrl(text, gender) {
+// The clip for this text: the character's own Gemini voice if it has been
+// recorded, else Microsoft's Egyptian voice of the same gender, else the other.
+async function recordedUrl(text, gender, voice) {
   const m = await loadManifest();
   const key = audioKey(text);
-  const order = gender === 'f' ? ['salma', 'shakir'] : ['shakir', 'salma'];
+  const edge = gender === 'f' ? ['salma', 'shakir'] : ['shakir', 'salma'];
+  const order = voice ? [voice.toLowerCase(), ...edge] : edge;
   const v = order.find((name) => m[name]?.has(key));
   return v ? `audio/${v}/${key}.mp3` : null;
 }
+const VOICE_LABEL = { shakir: 'Microsoft Shakir (Egyptian)', salma: 'Microsoft Salma (Egyptian)' };
 export async function hasRecording(text) {
   return !!(await recordedUrl(text));
 }
@@ -91,8 +94,8 @@ async function recordedClip(url) {
   return clips.get(url);
 }
 // Fetches clips ahead of time so the next line plays without a wait.
-export async function preload(text, gender) {
-  const url = await recordedUrl(text, gender);
+export async function preload(text, gender, voice) {
+  const url = await recordedUrl(text, gender, voice);
   if (url) recordedClip(url).catch(() => {});
 }
 
@@ -265,7 +268,7 @@ export async function say(text, { voice = 'Charon', gender = 'm', onStart } = {}
   const rate = getSettings().rate || 0.85;
   const myTurn = (say.turn = (say.turn || 0) + 1);
   if (getSettings().voiceSource !== 'device') {
-    const url = await recordedUrl(text, gender);
+    const url = await recordedUrl(text, gender, voice);
     if (myTurn !== say.turn) return;
     if (url) {
       try {
@@ -280,7 +283,8 @@ export async function say(text, { voice = 'Charon', gender = 'm', onStart } = {}
           if (myTurn !== say.turn) return;
           await playElement(blob);
         }
-        say.last = `recorded ${url.includes('/salma/') ? 'Salma' : 'Shakir'} (Egyptian)`;
+        const folder = url.split('/')[1];
+        say.last = `recorded ${VOICE_LABEL[folder] || `Gemini ${folder[0].toUpperCase()}${folder.slice(1)} (Cairo accent)`}`;
         return;
       } catch {
         if (myTurn !== say.turn) return;

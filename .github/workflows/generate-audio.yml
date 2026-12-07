@@ -11,6 +11,9 @@ on:
       - tools/**
       - .github/workflows/generate-audio.yml
   workflow_dispatch:
+  # Carries on with the Gemini voices if a run stopped at a rate limit.
+  schedule:
+    - cron: '23 */6 * * *'
 
 permissions:
   contents: write
@@ -22,6 +25,7 @@ concurrency:
 jobs:
   record:
     runs-on: ubuntu-latest
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,9 +34,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install "edge-tts>=7,<8"
+      - run: pip install "edge-tts>=7,<8" "lameenc>=1.7,<2"
       - run: node tools/list-texts.mjs > "$RUNNER_TEMP/texts.json"
       - run: python tools/generate-audio.py "$RUNNER_TEMP/texts.json"
+        env:
+          # Optional: add it under Settings → Secrets and variables → Actions.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       - name: Commit the clips
         run: |
           git config user.name "github-actions[bot]"

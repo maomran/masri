@@ -512,7 +512,7 @@ function playTalk(id) {
     bubble('npc', npcLine);
     logLine('npc', npcLine);
     // Fetch the learner's possible replies while the character talks.
-    (node.replies || []).forEach((r) => preload(forGender(r.say[0], g), CAST[me].g));
+    (node.replies || []).forEach((r) => preload(forGender(r.say[0], g), CAST[me].g, CAST[me].voice));
     speakAs('npc', npcLine, () => (node.end ? finish() : showReplies(node)));
     if (!node.end) setTimeout(() => { if (t.node === key && !$opts.innerHTML && t === talk) showReplies(node); }, 400);
   }
@@ -520,7 +520,7 @@ function playTalk(id) {
   function showReplies(node) {
     if ($opts.innerHTML) return;
     const replies = shuffle(node.replies);
-    replies.forEach((r) => { if (r.next) preload(forGender(c.nodes[r.next].npc[0], g), CAST[c.npc].g); });
+    replies.forEach((r) => { if (r.next) preload(forGender(c.nodes[r.next].npc[0], g), CAST[c.npc].g, CAST[c.npc].voice); });
     $opts.innerHTML = `<p class="hint">What do you say?</p>` + replies.map((r, k) => {
       const [ar, tr, en] = L(r.say);
       return `<button class="opt" data-k="${k}">
@@ -584,7 +584,7 @@ function playTalk(id) {
     if (last) bubble(last.who, last.line);
   });
 
-  preload(forGender(c.nodes.start.npc[0], g), CAST[c.npc].g);
+  preload(forGender(c.nodes.start.npc[0], g), CAST[c.npc].g, CAST[c.npc].voice);
   $speech.className = 'speech center';
   $speech.innerHTML = `<b>▶ Ready?</b><small>${esc(CAST[c.npc].name)} speaks first</small>`;
   $opts.innerHTML = '<button class="btn primary big-start" id="tStart">▶ Start the conversation</button>';
@@ -1121,7 +1121,7 @@ function renderSettings() {
         <button class="seg ${s.voiceSource === 'device' ? 'active' : ''}" data-v="device">📱 Device voice</button>
       </div>
       <p class="muted">${s.voiceSource !== 'device'
-        ? `Lessons and Talk practice use recordings of Microsoft's Egyptian voices, Shakir and Salma: instant and free, no key needed. The AI tutor's replies ${s.geminiKey ? 'are read with your Gemini key in a Cairo accent' : 'use the device voice (or a Cairo-accent AI voice if you add a free Gemini key)'}.`
+        ? `Lessons and Talk practice play recordings made ahead of time, so they start instantly with no key: Gemini voices with a Cairo accent, a different one for each character (Microsoft's Egyptian voices, Shakir and Salma, fill any gaps). The AI tutor's replies ${s.geminiKey ? 'are read with your Gemini key in a Cairo accent' : 'use the device voice (or a Cairo-accent AI voice if you add a free Gemini key)'}.`
         : 'Uses a voice installed on this device. Few devices have an Egyptian one: Microsoft Edge offers "Salma" and "Shakir (Egypt)", and Windows has "Hoda".'}</p>
       <p class="muted" id="recInfo">Recorded Egyptian clips: checking…</p>
       <select id="deviceVoice" aria-label="Device voice">
@@ -1130,7 +1130,7 @@ function renderSettings() {
       </select>
       <p class="muted">Device voice now: ${chosenDeviceVoice() ? esc(`${chosenDeviceVoice().name} (${chosenDeviceVoice().lang})`) : 'none found — install an Arabic voice in your system settings, or use the Egyptian AI voice.'}</p>
 
-      <div class="row"><button class="btn small" id="testShakir">🔊 Test Shakir</button><button class="btn small" id="testSalma">🔊 Test Salma</button></div>
+      <div class="row"><button class="btn small" id="testShakir">🔊 Test a man's voice</button><button class="btn small" id="testSalma">🔊 Test a woman's voice</button></div>
       <p class="muted" id="playedWith"></p>
       <label for="rate">Device voice speed <small id="rateVal">${s.rate}×</small></label>
       <input type="range" id="rate" min="0.5" max="1.2" step="0.05" value="${s.rate}">
@@ -1163,7 +1163,7 @@ function renderSettings() {
   }));
   recordedCount().then((n) => {
     const el = document.getElementById('recInfo');
-    if (el) el.textContent = n ? `Recorded Egyptian clips: ✓ ${n} ready (Shakir and Salma)` : 'Recorded Egyptian clips: not loaded (offline, or still being recorded). The other voices are used until then.';
+    if (el) el.textContent = n ? `Recorded Egyptian clips: ✓ ${n} ready` : 'Recorded Egyptian clips: not loaded (offline, or still being recorded). The other voices are used until then.';
   });
   for (const [id, who] of [['testShakir', 'karim'], ['testSalma', 'salma']]) {
     document.getElementById(id).addEventListener('click', (e) => {

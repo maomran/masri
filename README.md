@@ -18,9 +18,10 @@ It is a static site with no build step, served by GitHub Pages at `https://<user
   haggling in Khan el-Khalili, the pharmacy, renting a flat, catching up with a friend, a job interview. The character
   speaks, you pick a reply, and the story follows your choice; wrong replies show a hint. Lines match the learner's
   gender (*3aayiz/3ayza*, *inta/inti*), and you get stars, points and a list of the phrases you used.
-- **Egyptian voices**: every word, dialogue line and Talk line is recorded ahead of time with Microsoft's Egyptian neural
-  voices, Shakir (male) and Salma (female), so it plays instantly with no key. Women characters use Salma, men Shakir.
-  Text with no recording (the AI tutor's replies) uses Gemini's Cairo-accent text-to-speech if a free Gemini key is set,
+- **Egyptian voices**: every word, dialogue line and Talk line is recorded ahead of time, so it plays instantly with
+  no key. With a `GEMINI_API_KEY` repository secret, each character gets their own Gemini voice with a Cairo accent;
+  Microsoft's Egyptian voices, Shakir (male) and Salma (female), are always recorded too and fill any gaps.
+  Text with no recording (the AI tutor's replies) uses Gemini's text-to-speech if the learner set a Gemini key,
   otherwise the device's best Arabic voice.
 - **Quizzes**: meaning, "say it in Masri" and listening questions. Score 70% to complete a lesson.
 - **Flashcards** with spaced repetition: words from finished quizzes come back for review on a schedule.
@@ -57,7 +58,11 @@ The tutor's behaviour is in `buildSystemPrompt` in `tutor.js`; the Claude model 
 - `tools/list-texts.mjs`, `tools/generate-audio.py`: list every spoken text and record it with
   [edge-tts](https://github.com/rany2/edge-tts). The *Record Egyptian audio* GitHub Action runs them whenever the
   lessons or conversations change and commits the new clips to `audio/` (only missing clips are recorded).
-  To run it by hand: `pip install edge-tts`, `node tools/list-texts.mjs > texts.json`, `python tools/generate-audio.py texts.json`.
+  To run it by hand: `pip install edge-tts lameenc`, `node tools/list-texts.mjs > texts.json`,
+  `GEMINI_API_KEY=... python tools/generate-audio.py texts.json`.
+  For the Gemini voices, add a Gemini key with billing turned on as the repository secret `GEMINI_API_KEY`
+  (*Settings → Secrets and variables → Actions*). If Google's limits stop a run, the clips made so far are kept and
+  the Action carries on every 6 hours until all are recorded.
   edge-tts uses the voice service behind Microsoft Edge's Read Aloud, which is free but not an official API.
 - `vendor/anthropic-sdk.js`: the Anthropic TypeScript SDK bundled for the browser. Rebuild with
   `npm i @anthropic-ai/sdk esbuild` and
