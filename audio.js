@@ -1,9 +1,8 @@
 // Speech for the app, best first:
-// 1. Recorded clips of Microsoft's Egyptian voices (Shakir and Salma), made by
-//    tools/generate-audio.py: instant, free, and work offline once loaded.
-// 2. Gemini text-to-speech with the learner's free key, for text with no clip
-//    (the AI tutor's replies).
-// 3. The best Arabic voice the device has.
+// 1. Recorded clips (Microsoft's Egyptian voices Shakir and Salma, or a
+//    character's Gemini voice), made by tools/generate-audio.py: instant,
+//    free, and work offline once loaded.
+// 2. The best Arabic voice the device has.
 import { audioKey } from './audiokey.js';
 
 let getSettings = () => ({});
@@ -99,85 +98,6 @@ export async function preload(text, gender, voice) {
   if (url) recordedClip(url).catch(() => {});
 }
 
-// ---------- Gemini text-to-speech ----------
-const TTS_MODELS = ['gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts', 'gemini-2.5-pro-preview-tts'];
-let ttsModel = null;
-let aiPausedUntil = 0;
-const memo = new Map();
-
-export function aiVoiceAvailable() {
-  const s = getSettings();
-  return !!s.geminiKey && s.voiceSource !== 'device' && Date.now() > aiPausedUntil;
-}
-
-// Raw 16-bit mono PCM -> WAV blob the browser can play.
-function pcmToWav(b64, rate = 24000) {
-  const pcm = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-  const buf = new ArrayBuffer(44 + pcm.length);
-  const v = new DataView(buf);
-  const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  str(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); str(8, 'WAVE');
-  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
-  str(36, 'data'); v.setUint32(40, pcm.length, true);
-  new Uint8Array(buf, 44).set(pcm);
-  return new Blob([buf], { type: 'audio/wav' });
-}
-
-async function cacheGet(key) {
-  if (memo.has(key)) return memo.get(key);
-  try {
-    const hit = await (await caches.open('masri-tts-v1')).match(key);
-    if (hit) { const blob = await hit.blob(); memo.set(key, blob); return blob; }
-  } catch { /* Cache API unavailable */ }
-  return null;
-}
-async function cachePut(key, blob) {
-  memo.set(key, blob);
-  try { await (await caches.open('masri-tts-v1')).put(key, new Response(blob)); } catch { /* ignore */ }
-}
-
-async function aiAudio(text, voiceName, noCache = false) {
-  const slowKey = (getSettings().rate || 0.85) < 0.8 ? 'slow' : 'normal';
-  const key = `https://masri.local/tts/${voiceName}/${slowKey}/${encodeURIComponent(text)}`;
-  const cached = noCache ? null : await cacheGet(key);
-  if (cached) return cached;
-
-  const slow = (getSettings().rate || 0.85) < 0.8;
-  const prompt = `Say this${slow ? ' slowly and clearly, for a learner,' : ''} in a natural, friendly Egyptian Arabic accent, the way people speak in Cairo (Masri, not formal Arabic: pronounce ق as a glottal stop and ج as a hard g). Read only the Arabic:\n${text}`;
-  const body = JSON.stringify({
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: {
-      responseModalities: ['AUDIO'],
-      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
-    },
-  });
-  const models = [...new Set([ttsModel, ...TTS_MODELS].filter(Boolean))];
-  let res = null;
-  let lastErr = null;
-  for (const m of models) {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': getSettings().geminiKey },
-      body,
-    });
-    if (res.ok) { ttsModel = m; break; }
-    let msg = '';
-    try { msg = (await res.json()).error?.message || ''; } catch { /* not JSON */ }
-    lastErr = Object.assign(new Error(msg || `HTTP ${res.status}`), { status: res.status, model: m });
-    // Busy, rate-limited, missing or rejected models fall through to the next one.
-    if (![404, 429, 500, 503].includes(res.status) && !(res.status === 400 && /model/i.test(msg))) break;
-  }
-  if (!res?.ok) throw lastErr;
-  const data = await res.json();
-  const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
-  if (!part) throw new Error('no audio in reply');
-  const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || '')?.[1]) || 24000;
-  const blob = pcmToWav(part.inlineData.data, rate);
-  await cachePut(key, blob);
-  return blob;
-}
-
 // ---------- Playing ----------
 let current = { stop: () => {} };
 export function stopAudio() {
@@ -244,7 +164,7 @@ function playDevice(text, rate) {
     if (!('speechSynthesis' in window)) return;
     const v = chosenDeviceVoice();
     if (!v) {
-      if (!playDevice.warned) { playDevice.warned = true; notify('No Arabic voice on this device. Add a free Gemini key in ⚙️ Settings for the Egyptian voice.', 5000); }
+      if (!playDevice.warned) { playDevice.warned = true; notify('No recording for this line and no Arabic voice on this device.', 5000); }
       return;
     }
     speechSynthesis.cancel();
@@ -291,28 +211,6 @@ export async function say(text, { voice = 'Charon', gender = 'm', onStart } = {}
       }
     }
   }
-  if (aiVoiceAvailable()) {
-    try {
-      const blob = await aiAudio(text, voice);
-      if (myTurn !== say.turn) return;
-      onStart?.();
-      await playBlob(blob);
-      say.last = `Gemini AI voice (${voice})`;
-      return;
-    } catch (err) {
-      if (myTurn !== say.turn) return;
-      if (err.status === 429) {
-        aiPausedUntil = Date.now() + 10 * 60 * 1000;
-        notify('The free Egyptian AI voice limit is used up for now; using the device voice instead.', 5000);
-      } else if (err.status) {
-        aiPausedUntil = Date.now() + 5 * 60 * 1000;
-        notify(`Egyptian AI voice unavailable (${err.status}: ${err.message.slice(0, 90)}); using the device voice.`, 6000);
-      } else {
-        aiPausedUntil = Date.now() + 60 * 1000;
-        notify('Could not load the Egyptian AI voice; using the device voice.', 3500);
-      }
-    }
-  }
   onStart?.();
   await playDevice(text, rate);
   const dv = chosenDeviceVoice();
@@ -320,14 +218,3 @@ export async function say(text, { voice = 'Charon', gender = 'm', onStart } = {}
 }
 // Which voice the last line was spoken with, for Settings.
 export const lastVoice = () => say.last || '';
-
-// Makes one fresh clip and plays it, for the Settings test button.
-export async function testVoice() {
-  try {
-    const blob = await aiAudio('أهلاً وسهلاً، إزيك؟', 'Charon', true);
-    await playBlob(blob);
-    return { ok: true, model: ttsModel };
-  } catch (err) {
-    return { ok: false, model: err.model, error: `${err.status || ''} ${err.message}`.trim() };
-  }
-}

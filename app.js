@@ -1,8 +1,7 @@
-import { UNITS, LESSONS, SCENARIOS } from './lessons.js';
-import { buildSystemPrompt, tutorTurn, friendlyError, testGemini, cleanModelName } from './tutor.js';
+import { UNITS, LESSONS } from './lessons.js';
 import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
 import { CONVERSATIONS, forGender } from './conversations.js';
-import { configureAudio, say, stopAudio, preload, recordedCount, lastVoice, testVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice, aiVoiceAvailable } from './audio.js';
+import { configureAudio, say, stopAudio, preload, recordedCount, lastVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice } from './audio.js';
 
 // ---------- Storage ----------
 const STORE_KEY = 'masri-v1';
@@ -12,8 +11,9 @@ const defaults = {
   xp: 0,
   streak: { count: 0, last: null },
   talks: {},             // conversationId -> { stars: 1..3 }
-  // provider: 'gemini' (free tier) or 'claude'. apiKey is the Claude key.
-  settings: { provider: 'gemini', geminiKey: '', geminiModel: '', voiceSource: 'auto', deviceVoice: '', apiKey: '', level: 'beginner', showScript: true, rate: 0.85, gender: '' },
+  known: {},             // wordKey -> true once a flashcard is marked "I know it"
+  // unit: the unit open on the Learn tab. gender: how the learner is addressed in Talk.
+  settings: { unit: 'basics', voiceSource: 'auto', deviceVoice: '', showScript: true, rate: 0.85, gender: '' },
 };
 let state = load();
 
@@ -21,10 +21,8 @@ function load() {
   try {
     const s = JSON.parse(localStorage.getItem(STORE_KEY));
     const settings = { ...defaults.settings, ...(s?.settings || {}) };
-    // People who saved a Claude key before Gemini was added keep using Claude.
-    if (!s?.settings?.provider && s?.settings?.apiKey) settings.provider = 'claude';
-    // Drop anything in the model box that isn't a model name (e.g. autofill).
-    settings.geminiModel = cleanModelName(settings.geminiModel);
+    // Keys and options of the old AI tutor are no longer used.
+    for (const k of ['provider', 'geminiKey', 'geminiModel', 'apiKey', 'level']) delete settings[k];
     return { ...defaults, ...s, settings };
   } catch {
     return structuredClone(defaults);
@@ -87,129 +85,181 @@ document.addEventListener('click', (e) => {
 // ---------- Router ----------
 const routes = [
   [/^#?\/?$/, renderHome],
-  [/^#\/lesson\/([\w-]+)$/, (m) => renderLesson(m[1])],
+  [/^#\/lesson\/([\w-]+)(?:\/(talk|notes))?$/, (m) => renderLesson(m[1], m[2])],
   [/^#\/quiz\/([\w-]+)$/, (m) => renderQuiz(m[1])],
   [/^#\/review$/, renderReview],
   [/^#\/talk(?:\/([\w-]+))?$/, (m) => renderTalk(m[1])],
-  [/^#\/tutor(?:\/([\w-]+)(?:\/([\w-]+))?)?$/, (m) => renderTutor(m[1], m[2])],
   [/^#\/settings$/, renderSettings],
 ];
 
 function route() {
-  if (abortCtl) { abortCtl.abort(); abortCtl = null; }
   if (talk) { talk.token++; talk = null; stopAudio(); }
   const hash = location.hash || '#/';
-  for (const [re, fn] of routes) {
-    const m = hash.match(re);
-    if (m) { fn(m); break; }
-  }
-  const tab = hash.startsWith('#/talk') ? 'talk' : hash.startsWith('#/review') ? 'review' : hash.startsWith('#/tutor') ? 'tutor' : hash.startsWith('#/settings') ? 'settings' : 'learn';
+  const hit = routes.find(([re]) => re.test(hash));
+  if (!hit) { location.replace('#/'); return; }
+  hit[1](hash.match(hit[0]));
+  const tab = hash.startsWith('#/talk') ? 'talk' : hash.startsWith('#/review') ? 'review' : hash.startsWith('#/settings') ? 'settings' : 'learn';
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   $view.focus({ preventScroll: true });
 }
 window.addEventListener('hashchange', route);
 
-// ---------- Home ----------
+// ---------- Learn ----------
+const knownCount = (l) => l.words.reduce((n, _, i) => n + (state.known?.[wordKey(l.id, i)] ? 1 : 0), 0);
+
 function renderHome() {
-  const done = LESSONS.filter((l) => state.progress[l.id]?.done).length;
-  const pct = Math.round((done / LESSONS.length) * 100);
-  const next = LESSONS.find((l) => !state.progress[l.id]?.done);
+  const unit = UNITS.find((u) => u.id === state.settings.unit) || UNITS[0];
   const due = dueCards().length;
-
-  let html = `
-    <section class="hero">
-      <div>
-        <h1>Ahlan! <span class="ar-inline">أهلاً</span></h1>
-        <p>Learn the Arabic of Cairo, step by step — then practise real conversations with Egyptians.</p>
-      </div>
-      <div class="ring" style="--p:${pct}"><span>${done}/${LESSONS.length}</span><small>lessons</small></div>
-    </section>
-    <div class="quick">
-      ${next ? `<a class="card quick-card" href="#/lesson/${next.id}"><span class="qi">${next.icon}</span><div><small>${done ? 'Continue' : 'Start here'}</small><b>${esc(next.title)}</b></div></a>` : `<div class="card quick-card"><span class="qi">🏆</span><div><small>All lessons done!</small><b>Mabrook! مبروك</b></div></div>`}
-      <a class="card quick-card" href="#/review"><span class="qi">🃏</span><div><small>Flashcards</small><b>${due ? `${due} due` : 'Review'}</b></div></a>
-      <a class="card quick-card" href="#/talk"><span class="qi">🗣️</span><div><small>Speak</small><b>Practice conversations</b></div></a>
+  $view.innerHTML = `
+    <nav class="unit-tabs" aria-label="Units">
+      ${UNITS.map((u) => `<button class="unit-tab ${u.id === unit.id ? 'active' : ''}" data-u="${u.id}"><span>${u.icon}</span>${esc(u.title)}</button>`).join('')}
+    </nav>
+    ${due ? `<a class="due-pill" href="#/review">🃏 ${due} card${due > 1 ? 's' : ''} to review</a>` : ''}
+    <div class="lesson-list">
+      ${LESSONS.filter((l) => l.unit === unit.id).map((l) => {
+        const k = knownCount(l);
+        const done = k === l.words.length || state.progress[l.id]?.done;
+        return `<a class="card lesson-row ${done ? 'done' : ''}" href="#/lesson/${l.id}">
+          <span class="li">${l.icon}</span>
+          <div class="lr-main"><b>${esc(l.title)}</b>
+            <div class="bar"><i style="width:${(k / l.words.length) * 100}%"></i></div>
+            <small>${k}/${l.words.length} words</small></div>
+          <span class="lr-go">${done ? '✓' : '›'}</span>
+        </a>`;
+      }).join('')}
     </div>`;
-
-  for (const unit of UNITS) {
-    const lessons = LESSONS.filter((l) => l.unit === unit.id);
-    html += `<h2 class="unit-title">${unit.icon} ${esc(unit.title)} <span class="lvl lvl-${unit.level.toLowerCase()}">${unit.level}</span></h2><div class="grid">`;
-    for (const l of lessons) {
-      const p = state.progress[l.id];
-      html += `<a class="card lesson-card ${p?.done ? 'done' : ''}" href="#/lesson/${l.id}">
-        <span class="li">${l.icon}</span>
-        <b>${esc(l.title)}</b>
-        <small>${l.words.length} words${p?.best != null ? ` · best ${p.best}%` : ''}</small>
-        ${p?.done ? '<span class="check">✓</span>' : ''}
-      </a>`;
-    }
-    html += '</div>';
-  }
-  $view.innerHTML = html;
+  $view.querySelectorAll('.unit-tab').forEach((b) => b.addEventListener('click', () => {
+    state.settings.unit = b.dataset.u;
+    save();
+    renderHome();
+  }));
+  $view.querySelector('.unit-tab.active')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
-// ---------- Lesson ----------
-function renderLesson(id) {
+// ---------- Lesson: flashcards first ----------
+function lessonHeader(l, sub) {
+  const unit = UNITS.find((u) => u.id === l.unit);
+  return `
+    <div class="lesson-bar">
+      <a class="back" href="${sub ? `#/lesson/${l.id}` : '#/'}" aria-label="Back">←</a>
+      <b>${l.icon} ${esc(l.title)}</b>
+      <small>${esc(sub || unit.title)}</small>
+    </div>`;
+}
+function lessonLinks(l, here) {
+  const links = [
+    ['', '🃏 Words'],
+    ...(l.dialogue ? [['talk', '🎭 Conversation']] : []),
+    ['quiz', '📝 Quiz'],
+    ...(l.notes?.length ? [['notes', '💡 Tips']] : []),
+  ];
+  return `<nav class="lesson-links">${links.map(([k, t]) => `<a class="chip ${k === here ? 'active' : ''}" href="${k === 'quiz' ? `#/quiz/${l.id}` : `#/lesson/${l.id}${k ? `/${k}` : ''}`}">${t}</a>`).join('')}</nav>`;
+}
+
+function renderLesson(id, part) {
   const l = lessonById(id);
   if (!l) { location.hash = '#/'; return; }
-  const showAr = state.settings.showScript;
-  const idx = LESSONS.indexOf(l);
-  const nextL = LESSONS[idx + 1];
-
-  $view.innerHTML = `
-    <a class="back" href="#/">← All lessons</a>
-    <header class="lesson-head">
-      <span class="big-icon">${l.icon}</span>
-      <div><small>${esc(UNITS.find((u) => u.id === l.unit).title)}</small><h1>${esc(l.title)}</h1></div>
-    </header>
-    <p class="intro">${l.intro}</p>
-    ${l.notes?.length ? `<div class="notes">${l.notes.map(([t, b]) => `<details class="card note" open><summary>${esc(t)}</summary><p>${b}</p></details>`).join('')}</div>` : ''}
-
-    <div class="section-head">
-      <h2>Vocabulary</h2>
-      <label class="switch"><input type="checkbox" id="scriptToggle" ${showAr ? 'checked' : ''}> Arabic script</label>
-    </div>
-    <ul class="words ${showAr ? '' : 'hide-ar'}">
-      ${l.words.map((w) => `
-        <li class="card word">
-          <button class="say" data-say="${esc(speakable(w[0]))}" aria-label="Listen">🔊</button>
-          <div class="w-main">
-            <span class="ar" dir="rtl" lang="ar">${esc(w[0])}</span>
-            <span class="tr">${esc(w[1])}</span>
-          </div>
-          <span class="en">${esc(w[2])}</span>
-        </li>`).join('')}
-    </ul>
-
-    ${l.dialogue ? `
-      <div class="section-head"><h2>Conversation</h2><small>Watch it, then act it out</small></div>
-      <div id="stage"></div>
-      <details class="transcript-wrap"><summary>Full transcript</summary>
-      <div class="dialogue ${showAr ? '' : 'hide-ar'}">
+  if (part === 'talk' && l.dialogue) {
+    $view.innerHTML = `${lessonHeader(l, 'Conversation')}${lessonLinks(l, 'talk')}<div id="stage"></div>
+      <details class="transcript-wrap"><summary>Transcript</summary>
+      <div class="dialogue ${state.settings.showScript ? '' : 'hide-ar'}">
         ${l.dialogue.map(([who, ar, tr, en], i) => `
           <div class="line ${who === 'A' ? 'a' : 'b'}" data-i="${i}">
             ${avatar(stageFor(l)[who], 'mini')}
-            <div class="bubble">
-              <span class="ar" dir="rtl" lang="ar">${esc(ar)}</span>
-              <span class="tr">${esc(tr)}</span>
-              <span class="en">${esc(en)}</span>
-            </div>
+            <div class="bubble"><span class="ar" dir="rtl" lang="ar">${esc(ar)}</span><span class="tr">${esc(tr)}</span><span class="en">${esc(en)}</span></div>
             <button class="say" data-say="${esc(ar)}" data-who="${stageFor(l)[who]}" aria-label="Listen">🔊</button>
           </div>`).join('')}
-      </div></details>` : ''}
+      </div></details>`;
+    mountStage(document.getElementById('stage'), l);
+    return;
+  }
+  if (part === 'notes' && l.notes?.length) {
+    $view.innerHTML = `${lessonHeader(l, 'Tips')}${lessonLinks(l, 'notes')}
+      <div class="notes">${l.notes.map(([t, b]) => `<div class="card note"><b>${esc(t)}</b><p>${b}</p></div>`).join('')}</div>`;
+    return;
+  }
+  renderDeck(l);
+}
 
-    <div class="actions">
-      <a class="btn primary" href="#/quiz/${l.id}">📝 Take the quiz</a>
-      <a class="btn" href="#/tutor/lesson/${l.id}">💬 Practise with AI tutor</a>
-      ${nextL ? `<a class="btn ghost" href="#/lesson/${nextL.id}">Next: ${esc(nextL.title)} →</a>` : ''}
-    </div>`;
+// One card at a time: hear it, flip it, then "I know it" or "Still learning".
+function renderDeck(l, only) {
+  let queue = only ? [...only] : l.words.map((_, i) => i);
+  const total = queue.length;
+  let knownNow = 0;
+  const again = new Set();
 
-  document.getElementById('scriptToggle').addEventListener('change', (e) => {
-    state.settings.showScript = e.target.checked;
-    save();
-    document.querySelectorAll('.words, .dialogue').forEach((el) => el.classList.toggle('hide-ar', !e.target.checked));
-  });
-  if (l.dialogue) mountStage(document.getElementById('stage'), l);
+  $view.innerHTML = `${lessonHeader(l)}${lessonLinks(l, '')}
+    <div class="deck-top"><div class="bar"><i id="deckBar"></i></div><small id="deckCount"></small></div>
+    <div id="deck"></div>`;
+  const $deck = document.getElementById('deck');
+
+  const show = () => {
+    document.getElementById('deckBar').style.width = `${(knownNow / total) * 100}%`;
+    document.getElementById('deckCount').textContent = `${knownNow}/${total}`;
+    if (!queue.length) return finish();
+    const i = queue[0];
+    const w = l.words[i];
+    const ar = state.settings.showScript ? `<span class="ar" dir="rtl" lang="ar">${esc(w[0])}</span>` : '';
+    $deck.innerHTML = `
+      <div class="flash" id="flash" tabindex="0" role="button" aria-label="Flip card">
+        <div class="face front">${ar}<span class="tr">${esc(w[1])}</span>
+          <button class="say big" data-say="${esc(speakable(w[0]))}" aria-label="Listen">🔊</button>
+          <small>Tap to see the meaning</small></div>
+        <div class="face rear">${ar}<span class="tr">${esc(w[1])}</span><span class="en">${esc(w[2])}</span>
+          <button class="say big" data-say="${esc(speakable(w[0]))}" aria-label="Listen">🔊</button></div>
+      </div>
+      <div class="grade two">
+        <button class="btn again" id="gAgain">😕 Still learning</button>
+        <button class="btn good" id="gKnow">✅ I know it</button>
+      </div>`;
+    const flash = document.getElementById('flash');
+    const flip = () => flash.classList.toggle('flipped');
+    flash.addEventListener('click', (e) => { if (!e.target.closest('.say')) flip(); });
+    flash.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); flip(); } });
+    speak(speakable(w[0]));
+    const k = wordKey(l.id, i);
+    document.getElementById('gKnow').addEventListener('click', () => {
+      state.known = { ...(state.known || {}), [k]: true };
+      // Known words go into the Review deck to come back later.
+      if (!state.srs[k]) state.srs[k] = { box: again.has(i) ? 1 : 2, due: Date.now() + (again.has(i) ? 1 : 3) * 864e5 };
+      queue.shift();
+      knownNow++;
+      addXp(2);
+      show();
+    });
+    document.getElementById('gAgain').addEventListener('click', () => {
+      again.add(i);
+      state.srs[k] = { box: 1, due: Date.now() + 864e5 };
+      queue.push(queue.shift());
+      save();
+      show();
+    });
+  };
+
+  const finish = () => {
+    const idx = LESSONS.indexOf(l);
+    const nextL = LESSONS[idx + 1];
+    if (knownCount(l) === l.words.length) {
+      state.progress[l.id] = { ...(state.progress[l.id] || {}), done: true };
+      save();
+    }
+    $deck.innerHTML = `
+      <div class="card result">
+        <span class="big-icon">🎉</span>
+        <h1>Shaater! شاطر</h1>
+        <p>${total} word${total > 1 ? 's' : ''} done${again.size ? ` · ${again.size} needed another look` : ''}.</p>
+        <div class="actions">
+          ${l.dialogue ? `<a class="btn primary" href="#/lesson/${l.id}/talk">🎭 Hear them in a conversation</a>` : ''}
+          <a class="btn" href="#/quiz/${l.id}">📝 Quiz</a>
+          ${again.size ? '<button class="btn" id="redoHard">↻ Practise the tricky ones</button>' : '<button class="btn" id="redoAll">↻ Go through again</button>'}
+          ${nextL ? `<a class="btn ghost" href="#/lesson/${nextL.id}">Next: ${nextL.icon} ${esc(nextL.title)} →</a>` : ''}
+        </div>
+      </div>`;
+    document.getElementById('redoHard')?.addEventListener('click', () => renderDeck(l, [...again]));
+    document.getElementById('redoAll')?.addEventListener('click', () => renderDeck(l));
+  };
+  show();
 }
 
 // ---------- Illustrated conversation player ----------
@@ -404,7 +454,7 @@ function renderTalk(id) {
     <div class="section-head"><h1>Practice conversations</h1>
       ${g ? `<button class="btn ghost small" id="switchG">${g === 'f' ? '👩 Speaking as a woman' : '🧔 Speaking as a man'} · change</button>` : ''}
     </div>
-    <p class="muted">Real situations with Egyptian voices. They speak, you pick what to say back — no typing, no waiting, works offline. For free chat, try the <a href="#/tutor">AI Tutor</a>.</p>
+    <p class="muted">They speak, you pick what to say back.</p>
     ${g ? '' : genderPicker('')}
     ${['Beginner', 'Intermediate', 'Advanced'].map((lv) => {
       const list = CONVERSATIONS.filter((c) => c.level === lv);
@@ -438,7 +488,7 @@ function playTalk(id) {
   const g = state.settings.gender;
   const me = youId();
   const L = (line) => line.map((x) => forGender(x, g)); // [ar, tr, en] for this learner
-  talk = { c, node: 'start', mistakes: 0, log: [], showEn: state.settings.level !== 'advanced', token: 0, said: [] };
+  talk = { c, node: 'start', mistakes: 0, log: [], showEn: true, token: 0, said: [] };
   const t = talk;
 
   $view.innerHTML = `
@@ -567,7 +617,6 @@ function playTalk(id) {
         <div class="actions">
           <button class="btn" id="tAgain">↻ Try another path</button>
           ${others.map((x) => `<a class="btn primary" href="#/talk/${x.id}">${x.icon} ${esc(x.title)}</a>`).join('')}
-          <a class="btn ghost" href="#/tutor">💬 Free chat with the AI tutor</a>
         </div>
       </div>`;
     document.getElementById('tAgain').addEventListener('click', () => playTalk(id));
@@ -595,7 +644,7 @@ function playTalk(id) {
 function buildQuestions(l) {
   const n = Math.min(10, l.words.length);
   const picks = shuffle(l.words.map((w, i) => i)).slice(0, n);
-  const canListen = aiVoiceAvailable() || deviceVoices().length > 0;
+  const canListen = true; // every word has a recording
   return picks.map((i, k) => {
     const w = l.words[i];
     const others = shuffle(l.words.map((_, j) => j).filter((j) => j !== i && l.words[j][2] !== w[2])).slice(0, 3);
@@ -639,7 +688,7 @@ function renderQuiz(id) {
     }).join('');
 
     $view.innerHTML = `
-      <a class="back" href="#/lesson/${l.id}">← ${esc(l.title)}</a>
+      ${lessonHeader(l, 'Quiz')}
       <div class="progress"><div style="width:${(at / qs.length) * 100}%"></div></div>
       <div class="card quiz">${prompt}<div class="opts">${opts}</div><div id="feedback"></div></div>`;
     if (q.type === 'listen') setTimeout(() => speak(speakable(w[0])), 250);
@@ -684,7 +733,6 @@ function renderQuiz(id) {
         <div class="actions">
           <a class="btn" href="#/quiz/${l.id}" id="retry">↻ Try again</a>
           ${nextL ? `<a class="btn primary" href="#/lesson/${nextL.id}">Next lesson →</a>` : ''}
-          <a class="btn ghost" href="#/tutor/lesson/${l.id}">💬 Practise with AI tutor</a>
         </div>
       </div>`;
     document.getElementById('retry').addEventListener('click', (e) => { e.preventDefault(); renderQuiz(l.id); });
@@ -711,7 +759,7 @@ function renderReview() {
 
   if (!total) {
     $view.innerHTML = `<div class="card empty"><span class="big-icon">🃏</span><h1>Flashcards</h1>
-      <p>Finish a lesson quiz and its words will appear here for spaced review.</p>
+      <p>Words you learn in a lesson come back here, spaced out over days, so they stick.</p>
       <a class="btn primary" href="#/">Go to lessons</a></div>`;
     return;
   }
@@ -773,347 +821,20 @@ function renderReview() {
   show();
 }
 
-// ---------- AI Tutor ----------
-const PROVIDERS = {
-  gemini: {
-    name: 'Google Gemini', badge: 'Free', keyField: 'geminiKey', placeholder: 'AIza…', company: 'Google',
-    steps: `<li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with a Google account.</li>
-      <li>Click <b>Create API key</b> and copy it (it starts with <code>AIza</code>). No credit card needed.</li>
-      <li>Paste it here.</li>`,
-    note: 'The free tier has daily limits, and Google may use free-tier conversations to improve its products.',
-  },
-  claude: {
-    name: 'Claude (Anthropic)', badge: 'Paid', keyField: 'apiKey', placeholder: 'sk-ant-…', company: 'Anthropic',
-    steps: `<li>Create an account at <a href="https://platform.claude.com/" target="_blank" rel="noopener">platform.claude.com</a> and add some credit.</li>
-      <li>Create an API key (it starts with <code>sk-ant-</code>).</li>
-      <li>Paste it here.</li>`,
-    note: 'Pay as you go: a typical practice chat costs a few cents to tens of cents.',
-  },
-};
-const provider = () => (PROVIDERS[state.settings.provider] ? state.settings.provider : 'gemini');
-const activeKey = () => state.settings[PROVIDERS[provider()].keyField];
-const mask = (k) => (k ? `${k.slice(0, 6)}…${k.slice(-4)}` : 'not set');
-
-let chat = null;       // { mode, scenarioId, lessonId, history: [], view: [] }
-let abortCtl = null;
-
-function renderAI(text) {
-  // Escapes the reply, then lays out Arabic-script lines right-to-left.
-  const lines = text.split('\n');
-  let out = '';
-  for (let raw of lines) {
-    const line = raw.trim();
-    if (!line) continue;
-    let h = esc(line)
-      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-      .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<i>$2</i>')
-      .replace(/(^|\s)_(.+?)_(?=\s|$)/g, '$1<i>$2</i>');
-    let cls = 'p';
-    if (/^[-•]\s/.test(line)) { h = h.replace(/^[-•]\s/, ''); cls = 'li'; }
-    if (/^✏️/.test(line)) cls += ' fix';
-    else if (/^💡/.test(line)) cls += ' tip';
-    const arCount = (line.match(/[؀-ۿ]/g) || []).length;
-    const latin = (line.match(/[A-Za-z]/g) || []).length;
-    if (/fix|tip/.test(cls)) out += `<div class="${cls}" dir="auto">${h}</div>`;
-    else if (arCount > latin) out +=`<div class="ar-line" dir="rtl" lang="ar">${h}</div>`;
-    else if (/^\(.*\)$/.test(line)) out += `<div class="en-line">${h}</div>`;
-    else out += `<div class="${cls}">${h}</div>`;
-  }
-  return out;
-}
-
-function arabicOf(text) {
-  return text.split('\n').filter((l) => {
-    const ar = (l.match(/[؀-ۿ]/g) || []).length;
-    return ar && ar >= (l.match(/[A-Za-z]/g) || []).length;
-  }).join('. ');
-}
-
-function renderTutor(mode, arg) {
-  const key = activeKey();
-  if (mode === 'lesson' && arg) startChat('lesson', { lessonId: arg });
-  else if (mode === 'roleplay' && arg) startChat('roleplay', { scenarioId: arg });
-  else if (mode === 'free' || mode === 'grammar') startChat(mode, {});
-  else if (mode && !chat) location.hash = '#/tutor';
-
-  if (!key) {
-    renderKeySetup();
-    return;
-  }
-
-  if (!chat || !mode) {
-    if (!mode) chat = null;
-    renderTutorHome();
-    return;
-  }
-  renderChat();
-}
-
-function renderKeySetup() {
-  const pid = provider();
-  const p = PROVIDERS[pid];
-  $view.innerHTML = `
-    <div class="card setup">
-      ${avatar('karim', 'setup-avatar')}
-      <h1>Meet Ustaz Karim</h1>
-      <p>Your AI tutor chats with you in Egyptian Arabic, corrects your mistakes kindly, role-plays real situations, and answers grammar questions.</p>
-      <p class="muted">Choose which AI to use. You only need one key.</p>
-      <div class="provider-pick">
-        ${Object.entries(PROVIDERS).map(([id, x]) => `<button class="seg ${id === pid ? 'active' : ''}" data-p="${id}">${x.name} · <b>${x.badge}</b></button>`).join('')}
-      </div>
-      <ol>${p.steps}</ol>
-      <form id="keyForm" class="row">
-        <input id="keyInput" type="password" placeholder="${p.placeholder}" autocomplete="off" required>
-        <button class="btn primary">Save</button>
-      </form>
-      <p class="muted">${p.note} Your key is saved only in this browser and sent only to ${p.company}.</p>
-      <p class="muted">The lessons, conversations, quizzes and flashcards work without a key.</p>
-    </div>`;
-  $view.querySelectorAll('.provider-pick .seg[data-p]').forEach((b) => b.addEventListener('click', () => {
-    state.settings.provider = b.dataset.p;
-    save();
-    renderTutor();
-  }));
-  document.getElementById('keyForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    state.settings[p.keyField] = document.getElementById('keyInput').value.trim();
-    save();
-    toast('Key saved ✓');
-    route();
-  });
-}
-
-function renderTutorHome() {
-  const lvl = state.settings.level;
-  $view.innerHTML = `
-    <div class="section-head"><h1>AI Tutor</h1>
-      <select id="level" aria-label="Level">
-        ${['beginner', 'intermediate', 'advanced'].map((l) => `<option value="${l}" ${l === lvl ? 'selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}
-      </select>
-    </div>
-    <div class="grid scen-grid">
-      <a class="card scen" href="#/tutor/free"><div class="thumb">${sceneSVG('cafe')}${avatar('karim')}</div><b>🗣️ Free conversation</b><small>Chat about anything with Ustaz Karim</small></a>
-      <a class="card scen" href="#/tutor/grammar"><div class="thumb">${sceneSVG('uni')}${avatar('karim')}</div><b>🧠 Ask anything</b><small>Grammar, words, culture</small></a>
-    </div>
-    ${['Beginner', 'Intermediate', 'Advanced'].map((lv) => `
-      <h2>Role-play · <span class="lvl lvl-${lv.toLowerCase()}">${lv}</span></h2>
-      <div class="grid scen-grid">
-        ${SCENARIOS.filter((s) => s.level === lv).map((s) => `<a class="card scen" href="#/tutor/roleplay/${s.id}">
-          <div class="thumb">${sceneSVG(s.scene)}${avatar(s.cast)}</div>
-          <b>${s.icon} ${esc(s.title)}</b><small>with ${esc(CAST[s.cast].name)}</small></a>`).join('')}
-      </div>`).join('')}
-    <h2>Practise a lesson</h2>
-    <div class="chips">
-      ${LESSONS.filter((l) => l.id !== 'sounds').map((l) => `<a class="chip" href="#/tutor/lesson/${l.id}">${l.icon} ${esc(l.title)}</a>`).join('')}
-    </div>`;
-  document.getElementById('level').addEventListener('change', (e) => { state.settings.level = e.target.value; save(); toast(`Level: ${e.target.value}`); });
-}
-
-function chatCast() {
-  if (chat?.mode === 'roleplay') return SCENARIOS.find((x) => x.id === chat.scenarioId).cast;
-  return 'karim';
-}
-function chatScene() {
-  if (chat.mode === 'roleplay') return SCENARIOS.find((x) => x.id === chat.scenarioId).scene;
-  return chat.mode === 'free' ? 'cafe' : 'uni';
-}
-
-function chatTitle() {
-  if (chat.mode === 'roleplay') { const s = SCENARIOS.find((x) => x.id === chat.scenarioId); return `${s.icon} ${s.title}`; }
-  if (chat.mode === 'lesson') { const l = lessonById(chat.lessonId); return `${l.icon} Practise: ${l.title}`; }
-  if (chat.mode === 'grammar') return '🧠 Ask anything';
-  return '🗣️ Free conversation';
-}
-
-function startChat(mode, { lessonId, scenarioId }) {
-  const same = chat && chat.mode === mode && chat.lessonId === lessonId && chat.scenarioId === scenarioId;
-  if (same) return;
-  if ((mode === 'lesson' && !lessonById(lessonId)) || (mode === 'roleplay' && !SCENARIOS.find((s) => s.id === scenarioId))) {
-    chat = null;
-    return;
-  }
-  chat = { mode, lessonId, scenarioId, level: state.settings.level, history: [], view: [], started: false };
-}
-
-function renderChat() {
-  const canMic = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-  $view.innerHTML = `
-    <div class="chat-banner">
-      ${sceneSVG(chatScene())}
-      <a class="back" href="#/tutor" aria-label="Back">←</a>
-      <div class="who">${avatar(chatCast())}<div><b>${esc(CAST[chatCast()].name)}</b><small>${esc(chatTitle())}</small></div></div>
-      <button class="btn small" id="newChat" title="Start over">↻ New</button>
-    </div>
-    <div class="chat" id="chat" aria-live="polite"></div>
-    <form class="composer" id="composer">
-      ${canMic ? '<button type="button" class="icon-btn" id="mic" title="Speak (Arabic)">🎤</button>' : ''}
-      <textarea id="msg" rows="1" placeholder="Write in English, Franco (izzayyak) or عربي…"></textarea>
-      <button class="icon-btn send" id="send" title="Send">➤</button>
-    </form>
-    <p class="hint">Tip: type in English if you're stuck — you'll be shown how to say it in Masri.</p>`;
-
-  const $chat = document.getElementById('chat');
-  const $msg = document.getElementById('msg');
-  for (const m of chat.view) $chat.appendChild(bubble(m.role, m.text));
-
-  document.getElementById('newChat').addEventListener('click', () => {
-    const { mode, lessonId, scenarioId } = chat;
-    chat = null;
-    startChat(mode, { lessonId, scenarioId });
-    renderChat();
-  });
-  $msg.addEventListener('input', () => { $msg.style.height = 'auto'; $msg.style.height = Math.min($msg.scrollHeight, 140) + 'px'; });
-  $msg.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); document.getElementById('composer').requestSubmit(); } });
-  document.getElementById('composer').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const text = $msg.value.trim();
-    if (!text || abortCtl) return;
-    $msg.value = '';
-    $msg.style.height = 'auto';
-    send(text);
-  });
-  if (canMic) setupMic(document.getElementById('mic'), $msg);
-
-  if (!chat.started) {
-    chat.started = true;
-    // Opening turn: the tutor greets the learner first.
-    send('(The learner has just opened this session. Begin.)', { hidden: true });
-  }
-  $chat.scrollTop = $chat.scrollHeight;
-}
-
-function bubble(role, text) {
-  const el = document.createElement('div');
-  el.className = `msg ${role}`;
-  if (role === 'user') {
-    el.innerHTML = `<div class="body">${esc(text)}</div>`;
-  } else if (role === 'error') {
-    el.innerHTML = `<div class="body">⚠️ ${esc(text)}</div>`;
-  } else {
-    el.innerHTML = `${avatar(chatCast(), 'mini')}<div class="col"><div class="body">${text ? renderAI(text) : '<span class="typing"><i></i><i></i><i></i></span>'}</div>
-      <div class="tools"><button class="say" title="Listen to the Arabic">🔊</button></div></div>`;
-    el.querySelector('.say').addEventListener('click', () => {
-      const ar = arabicOf(el.dataset.text || text);
-      ar ? speak(ar, chatCast(), el.querySelector('.say')) : toast('No Arabic in this message to read.');
-    });
-    el.dataset.text = text;
-  }
-  return el;
-}
-
-async function send(text, { hidden = false } = {}) {
-  const $chat = document.getElementById('chat');
-  const $send = document.getElementById('send');
-  const current = chat;
-  if (!hidden) {
-    current.view.push({ role: 'user', text });
-    $chat.appendChild(bubble('user', text));
-  }
-  current.history.push({ role: 'user', content: text });
-  const ai = bubble('assistant', '');
-  $chat.appendChild(ai);
-  $chat.scrollTop = $chat.scrollHeight;
-  $send.disabled = true;
-  const ctl = new AbortController();
-  abortCtl = ctl;
-
-  const system = buildSystemPrompt({
-    level: current.level,
-    mode: current.mode,
-    scenario: SCENARIOS.find((s) => s.id === current.scenarioId),
-    lesson: lessonById(current.lessonId),
-  });
-
-  try {
-    const reply = await tutorTurn({
-      provider: provider(),
-      apiKey: activeKey(),
-      model: cleanModelName(state.settings.geminiModel),
-      system,
-      history: current.history,
-      signal: ctl.signal,
-      onText: (t) => {
-        ai.querySelector('.body').innerHTML = renderAI(t);
-        ai.dataset.text = t;
-        $chat.scrollTop = $chat.scrollHeight;
-      },
-    });
-    ai.querySelector('.body').innerHTML = renderAI(reply);
-    ai.dataset.text = reply;
-    current.view.push({ role: 'assistant', text: reply });
-    if (!hidden) addXp(5);
-  } catch (err) {
-    // Drop the unanswered user turn so the conversation can continue.
-    if (current.history.at(-1)?.role === 'user') current.history.pop();
-    if (hidden) current.started = false;
-    ai.remove();
-    const msg = friendlyError(err);
-    if (msg && chat === current) $chat.appendChild(bubble('error', msg));
-  } finally {
-    if (abortCtl === ctl) abortCtl = null;
-    if (document.getElementById('send')) document.getElementById('send').disabled = false;
-    $chat.scrollTop = $chat.scrollHeight;
-  }
-}
-
-function setupMic(btn, input) {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  let rec = null;
-  btn.addEventListener('click', () => {
-    if (rec) { rec.stop(); return; }
-    rec = new SR();
-    rec.lang = 'ar-EG';
-    rec.interimResults = true;
-    rec.onresult = (e) => {
-      input.value = Array.from(e.results).map((r) => r[0].transcript).join(' ');
-    };
-    rec.onerror = (e) => toast(`Mic: ${e.error}`);
-    rec.onend = () => { btn.classList.remove('rec'); rec = null; };
-    btn.classList.add('rec');
-    rec.start();
-  });
-}
-
 // ---------- Settings ----------
 function renderSettings() {
   const s = state.settings;
-  const pid = provider();
   $view.innerHTML = `
     <h1>Settings</h1>
     <div class="card form">
-      <label>AI tutor</label>
-      <div class="provider-pick">
-        ${Object.entries(PROVIDERS).map(([id, x]) => `<button class="seg ${id === pid ? 'active' : ''}" data-p="${id}">${x.name} · <b>${x.badge}</b></button>`).join('')}
-      </div>
-      ${Object.entries(PROVIDERS).map(([id, x]) => `
-        <div class="key-row ${id === pid ? '' : 'inactive'}">
-          <small>${x.name} key: <b>${esc(mask(s[x.keyField]))}</b></small>
-          <form class="row keyForm" data-p="${id}">
-            <input type="password" placeholder="${x.placeholder}" autocomplete="off">
-            <button class="btn primary small">Save</button>
-            ${s[x.keyField] ? `<button type="button" class="btn ghost small clearKey" data-p="${id}">Remove</button>` : ''}
-          </form>
-        </div>`).join('')}
-      <p class="muted">Keys are stored only in this browser and sent only to Google or Anthropic. Free Gemini key: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Claude key: <a href="https://platform.claude.com/" target="_blank" rel="noopener">platform.claude.com</a>.</p>
-      ${s.geminiKey ? '<button type="button" class="btn small" id="testGemini">🔧 Test Gemini (chat + voice)</button><pre class="test-out" id="testOut" hidden></pre>' : ''}
-      <details><summary class="muted">Advanced: Gemini model</summary>
-        <input id="geminiModel" name="gemini-model-name" type="text" inputmode="text" placeholder="automatic (gemini-flash-latest)" value="${esc(s.geminiModel)}" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" data-1p-ignore data-lpignore="true">
-        <p class="muted">Leave empty unless Google retires the default model.</p>
-      </details>
-
-      <label for="level">Tutor level</label>
-      <select id="level">
-        ${['beginner', 'intermediate', 'advanced'].map((l) => `<option value="${l}" ${l === s.level ? 'selected' : ''}>${l[0].toUpperCase() + l.slice(1)}</option>`).join('')}
-      </select>
-
-      <label class="switch"><input type="checkbox" id="showScript" ${s.showScript ? 'checked' : ''}> Show Arabic script in lessons</label>
-
       <label>You speak as</label>
       <div class="provider-pick" id="genderPick">
         <button class="seg ${s.gender === 'm' ? 'active' : ''}" data-gp="m">🧔 A man</button>
         <button class="seg ${s.gender === 'f' ? 'active' : ''}" data-gp="f">👩 A woman</button>
       </div>
-      <p class="muted">Used in Talk practice, where some words change: <i>3aayiz / 3aayza</i>, <i>inta / inti</i>.</p>
+      <p class="muted">Used in Talk, where some words change: <i>3aayiz / 3ayza</i>, <i>inta / inti</i>.</p>
+
+      <label class="switch"><input type="checkbox" id="showScript" ${s.showScript ? 'checked' : ''}> Show Arabic script</label>
 
       <label>Voice</label>
       <div class="provider-pick" id="voicePick">
@@ -1121,49 +842,36 @@ function renderSettings() {
         <button class="seg ${s.voiceSource === 'device' ? 'active' : ''}" data-v="device">📱 Device voice</button>
       </div>
       <p class="muted">${s.voiceSource !== 'device'
-        ? `Lessons and Talk practice play recordings of Microsoft's Egyptian voices, Shakir (men) and Salma (women): instant and free, no key needed. The AI tutor's replies ${s.geminiKey ? 'are read with your Gemini key in a Cairo accent' : 'use the device voice (or a Cairo-accent AI voice if you add a free Gemini key)'}.`
-        : 'Uses a voice installed on this device. Few devices have an Egyptian one: Microsoft Edge offers "Salma" and "Shakir (Egypt)", and Windows has "Hoda".'}</p>
+        ? 'Recordings of Microsoft\'s Egyptian voices: Shakir for men, Salma for women.'
+        : 'Uses a voice installed on this device. Few devices have an Egyptian one.'}</p>
       <p class="muted" id="recInfo">Recorded Egyptian clips: checking…</p>
-      <select id="deviceVoice" aria-label="Device voice">
-        <option value="">Automatic (best available)</option>
-        ${deviceVoices().map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === s.deviceVoice ? 'selected' : ''}>${isEgyptianVoice(v) ? '🇪🇬 ' : ''}${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
-      </select>
-      <p class="muted">Device voice now: ${chosenDeviceVoice() ? esc(`${chosenDeviceVoice().name} (${chosenDeviceVoice().lang})`) : 'none found — install an Arabic voice in your system settings, or use the Egyptian AI voice.'}</p>
-
       <div class="row"><button class="btn small" id="testShakir">🔊 Test a man's voice</button><button class="btn small" id="testSalma">🔊 Test a woman's voice</button></div>
       <p class="muted" id="playedWith"></p>
-      <label for="rate">Device voice speed <small id="rateVal">${s.rate}×</small></label>
-      <input type="range" id="rate" min="0.5" max="1.2" step="0.05" value="${s.rate}">
+      <details><summary class="muted">Device voice</summary>
+        <select id="deviceVoice" aria-label="Device voice">
+          <option value="">Automatic (best available)</option>
+          ${deviceVoices().map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === s.deviceVoice ? 'selected' : ''}>${isEgyptianVoice(v) ? '🇪🇬 ' : ''}${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
+        </select>
+        <p class="muted">Now: ${chosenDeviceVoice() ? esc(`${chosenDeviceVoice().name} (${chosenDeviceVoice().lang})`) : 'none found'}</p>
+        <label for="rate">Device voice speed <small id="rateVal">${s.rate}×</small></label>
+        <input type="range" id="rate" min="0.5" max="1.2" step="0.05" value="${s.rate}">
+      </details>
     </div>
 
     <div class="card form">
       <label>Progress</label>
-      <p>${Object.values(state.progress).filter((p) => p.done).length} lessons complete · ${Object.keys(state.srs).length} flashcards · ${state.xp} points</p>
+      <p>${Object.keys(state.known || {}).length} words known · ${Object.values(state.progress).filter((p) => p.done).length} lessons complete · ${state.xp} points</p>
       <button class="btn danger" id="reset">Reset all progress</button>
     </div>
 
     <div class="card form">
-      <label>How to write Masri in Latin letters</label>
+      <label>How to read the Latin spelling</label>
       <p class="muted"><b>2</b> = ء / ق (glottal stop) · <b>3</b> = ع · <b>7</b> = ح · <b>kh</b> = خ · <b>gh</b> = غ · <b>sh</b> = ش · doubled vowels (aa, ee, oo) are long. Capital S, T, D mark the "heavy" letters ص ط ض.</p>
     </div>`;
 
-  $view.querySelectorAll('.provider-pick .seg[data-p]').forEach((b) => b.addEventListener('click', () => {
-    state.settings.provider = b.dataset.p; save(); toast(`AI tutor: ${PROVIDERS[b.dataset.p].name}`); renderSettings();
-  }));
-  $view.querySelectorAll('.keyForm').forEach((f) => f.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const v = f.querySelector('input').value.trim();
-    if (!v) return;
-    state.settings[PROVIDERS[f.dataset.p].keyField] = v;
-    state.settings.provider = f.dataset.p;
-    save(); toast('Key saved ✓'); renderSettings();
-  }));
-  $view.querySelectorAll('.clearKey').forEach((b) => b.addEventListener('click', () => {
-    state.settings[PROVIDERS[b.dataset.p].keyField] = ''; save(); toast('Key removed'); renderSettings();
-  }));
   recordedCount().then((n) => {
     const el = document.getElementById('recInfo');
-    if (el) el.textContent = n ? `Recorded Egyptian clips: ✓ ${n} ready` : 'Recorded Egyptian clips: not loaded (offline, or still being recorded). The other voices are used until then.';
+    if (el) el.textContent = n ? `Recorded Egyptian clips: ✓ ${n} ready` : 'Recorded Egyptian clips: not loaded (offline?). The device voice is used until then.';
   });
   for (const [id, who] of [['testShakir', 'karim'], ['testSalma', 'salma']]) {
     document.getElementById(id).addEventListener('click', (e) => {
@@ -1175,32 +883,10 @@ function renderSettings() {
   $view.querySelectorAll('#genderPick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.gender = b.dataset.gp; save(); renderSettings(); }));
   $view.querySelectorAll('#voicePick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.voiceSource = b.dataset.v; save(); renderSettings(); }));
   document.getElementById('deviceVoice').addEventListener('change', (e) => { state.settings.deviceVoice = e.target.value; save(); renderSettings(); });
-  document.getElementById('testGemini')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    const out = document.getElementById('testOut');
-    btn.disabled = true;
-    out.hidden = false;
-    out.textContent = 'Testing chat…';
-    const chat = await testGemini(s.geminiKey, cleanModelName(s.geminiModel));
-    out.textContent = chat.ok ? `Chat: ✓ works (${chat.model})` : `Chat: ✗ ${chat.error}${chat.model ? ` [${chat.model}]` : ''}`;
-    out.textContent += '\nTesting voice…';
-    const v = await testVoice();
-    out.textContent = out.textContent.replace('Testing voice…', v.ok ? `Voice: ✓ works (${v.model}) — you should have heard "ahlan wa sahlan"` : `Voice: ✗ ${v.error}${v.model ? ` [${v.model}]` : ''}`);
-    btn.disabled = false;
-  });
-  document.getElementById('geminiModel').addEventListener('change', (e) => {
-    const v = e.target.value.trim();
-    const clean = cleanModelName(v);
-    if (v && !clean) toast('That isn\'t a Gemini model name (it should look like gemini-2.5-flash). Using automatic.', 4500);
-    state.settings.geminiModel = clean;
-    e.target.value = clean;
-    save();
-  });
-  document.getElementById('level').addEventListener('change', (e) => { state.settings.level = e.target.value; save(); });
   document.getElementById('showScript').addEventListener('change', (e) => { state.settings.showScript = e.target.checked; save(); });
   document.getElementById('rate').addEventListener('input', (e) => { state.settings.rate = Number(e.target.value); document.getElementById('rateVal').textContent = `${e.target.value}×`; save(); });
   document.getElementById('reset').addEventListener('click', () => {
-    if (!confirm('Reset all lessons, flashcards and points? Your API key and settings are kept.')) return;
+    if (!confirm('Reset all lessons, flashcards and points? Your settings are kept.')) return;
     state = { ...structuredClone(defaults), settings: state.settings };
     save(); toast('Progress reset'); renderSettings();
   });
