@@ -5,7 +5,7 @@ No build step for the web: plain HTML, CSS and JavaScript modules.
 
 ## What's inside
 
-- **Learn**: 31 lessons in 7 units, listed down the side, from *Foundations* to *Speak Like a Cairene* (about 500 words and phrases).
+- **Learn**: 31 lessons in 7 units, switched by level (Beginner · Intermediate · Advanced), from *Foundations* to *Speak Like a Cairene* (about 500 words and phrases).
   Each lesson opens on its vocabulary as flashcards: hear the word, flip for the meaning, then *I know it* or
   *Still learning*. Each lesson also has an illustrated conversation (watch it, or play one part), a quiz and short tips.
 - **Review**: words you know come back on a spaced schedule (Leitner boxes) so they stick.

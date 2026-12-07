@@ -108,41 +108,52 @@ window.addEventListener('hashchange', route);
 // ---------- Learn ----------
 const knownCount = (l) => l.words.reduce((n, _, i) => n + (state.known?.[wordKey(l.id, i)] ? 1 : 0), 0);
 
+const LEVELS = [
+  ['Beginner', 'Your first words and everyday Masri'],
+  ['Intermediate', 'Stories, wishes and feelings'],
+  ['Advanced', 'Opinions, polite Masri, slang and proverbs'],
+];
+const lessonNo = (l) => LESSONS.indexOf(l) + 1;
+const lessonArt = (l) => {
+  const st = stageFor(l);
+  return `${sceneSVG(st.scene)}${avatar(st.A, 'art-a')}${avatar(st.B, 'art-b')}`;
+};
+
 function renderHome() {
-  const unit = UNITS.find((u) => u.id === state.settings.unit) || UNITS[0];
+  const level = UNITS.find((u) => u.id === state.settings.unit)?.level || 'Beginner';
   const due = dueCards().length;
-  const lessons = LESSONS.filter((l) => l.unit === unit.id);
-  const words = lessons.reduce((n, l) => n + l.words.length, 0);
-  const known = lessons.reduce((n, l) => n + knownCount(l), 0);
+  const allWords = LESSONS.reduce((n, l) => n + l.words.length, 0);
+  const allKnown = LESSONS.reduce((n, l) => n + knownCount(l), 0);
   $view.innerHTML = `
-    <div class="learn">
-      <nav class="unit-side" aria-label="Units">
-        ${UNITS.map((u) => `<button class="unit-tab ${u.id === unit.id ? 'active' : ''}" data-u="${u.id}"><span class="ui">${u.icon}</span><span class="ut">${esc(u.title)}</span></button>`).join('')}
-      </nav>
-      <section class="unit-main">
-        <div class="unit-head">
-          <h1>${esc(unit.title)}</h1>
-          <span class="lvl lvl-${unit.level.toLowerCase()}">${unit.level}</span>
-        </div>
-        <div class="unit-progress"><div class="bar"><i style="width:${words ? (known / words) * 100 : 0}%"></i></div><small>${known}/${words} words</small></div>
-        ${due ? `<a class="due-pill" href="#/review">🃏 ${due} card${due > 1 ? 's' : ''} to review</a>` : ''}
-        <div class="lesson-list">
-          ${lessons.map((l) => {
-            const k = knownCount(l);
-            const done = k === l.words.length || state.progress[l.id]?.done;
-            return `<a class="card lesson-row ${done ? 'done' : ''}" href="#/lesson/${l.id}">
-              <span class="li">${l.icon}</span>
-              <div class="lr-main"><b>${esc(l.title)}</b>
-                <div class="bar"><i style="width:${(k / l.words.length) * 100}%"></i></div>
-                <small>${k}/${l.words.length} words</small></div>
-              <span class="lr-go">${done ? '✓' : '›'}</span>
-            </a>`;
-          }).join('')}
-        </div>
-      </section>
-    </div>`;
-  $view.querySelectorAll('.unit-tab').forEach((b) => b.addEventListener('click', () => {
-    state.settings.unit = b.dataset.u;
+    <header class="page-head">
+      <div><h1>Learn</h1><p>Egyptian Arabic, word by word</p></div>
+      <span class="total-pill"><b>${allKnown}</b> / ${allWords} learned</span>
+    </header>
+    <div class="seg-switch" role="tablist">
+      ${LEVELS.map(([lv]) => `<button role="tab" aria-selected="${lv === level}" class="seg-item ${lv === level ? 'active' : ''}" data-lv="${lv}">${lv}</button>`).join('')}
+    </div>
+    <p class="seg-hint">${LEVELS.find(([lv]) => lv === level)[1]}</p>
+    ${due ? `<a class="due-pill" href="#/review">🃏 ${due} card${due > 1 ? 's' : ''} to review</a>` : ''}
+    ${UNITS.filter((u) => u.level === level).map((u) => `
+      <h2 class="unit-title">${u.icon} ${esc(u.title)}</h2>
+      <ul class="lesson-list">
+        ${LESSONS.filter((l) => l.unit === u.id).map((l) => {
+          const k = knownCount(l);
+          const done = k === l.words.length || state.progress[l.id]?.done;
+          return `<li><a class="lesson-card" href="#/lesson/${l.id}">
+            <span class="lc-art">${lessonArt(l)}${done ? '<span class="lc-done">✓</span>' : ''}</span>
+            <span class="lc-body">
+              <span class="lc-kicker">Lesson ${lessonNo(l)}</span>
+              <span class="lc-title">${esc(l.title)}</span>
+              <span class="meter"><span style="width:${(k / l.words.length) * 100}%"></span></span>
+              <span class="lc-meta">${k}/${l.words.length} learned · Study</span>
+            </span>
+            <span class="lc-chev">›</span>
+          </a></li>`;
+        }).join('')}
+      </ul>`).join('')}`;
+  $view.querySelectorAll('.seg-item').forEach((b) => b.addEventListener('click', () => {
+    state.settings.unit = UNITS.find((u) => u.level === b.dataset.lv).id;
     save();
     renderHome();
   }));
@@ -151,12 +162,17 @@ function renderHome() {
 // ---------- Lesson: flashcards first ----------
 function lessonHeader(l, sub) {
   const unit = UNITS.find((u) => u.id === l.unit);
+  const k = knownCount(l);
   return `
-    <div class="lesson-bar">
-      <a class="back" href="${sub ? `#/lesson/${l.id}` : '#/'}" aria-label="Back">←</a>
-      <b>${l.icon} ${esc(l.title)}</b>
-      <small>${esc(sub || unit.title)}</small>
-    </div>`;
+    <header class="lesson-head">
+      <a class="icon-button" href="${sub ? `#/lesson/${l.id}` : '#/'}" aria-label="Back">←</a>
+      <div class="lh-text">
+        <span class="lh-kicker">${esc(unit.title)} · Lesson ${lessonNo(l)}${sub ? ` · ${esc(sub)}` : ''}</span>
+        <span class="lh-title">${esc(l.title)}</span>
+        ${sub ? '' : `<span class="meter"><span id="lhMeter" style="width:${(k / l.words.length) * 100}%"></span></span>`}
+      </div>
+      ${sub ? '' : `<span class="lh-count" id="lhCount">${k}/${l.words.length}</span>`}
+    </header>`;
 }
 function lessonLinks(l, here) {
   const links = [
@@ -201,13 +217,13 @@ function renderDeck(l, only) {
   const again = new Set();
 
   $view.innerHTML = `${lessonHeader(l)}${lessonLinks(l, '')}
-    <div class="deck-top"><div class="bar"><i id="deckBar"></i></div><small id="deckCount"></small></div>
     <div id="deck"></div>`;
   const $deck = document.getElementById('deck');
 
   const show = () => {
-    document.getElementById('deckBar').style.width = `${(knownNow / total) * 100}%`;
-    document.getElementById('deckCount').textContent = `${knownNow}/${total}`;
+    const kc = knownCount(l);
+    document.getElementById('lhMeter').style.width = `${(kc / l.words.length) * 100}%`;
+    document.getElementById('lhCount').textContent = `${kc}/${l.words.length}`;
     if (!queue.length) return finish();
     const i = queue[0];
     const w = l.words[i];
