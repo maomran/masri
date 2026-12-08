@@ -38,7 +38,7 @@ EDGE_VERSION = "2"  # change to record every Microsoft clip again
 # Each TTS model has its own daily limit (about 100 a day), so the run moves
 # down this chain when one is used up. GEMINI_MODELS="a,b,c" overrides it.
 GEMINI_MODELS = [m.strip() for m in (os.environ.get("GEMINI_MODELS") or
-                 "gemini-3.8-flash-tts,gemini-2.5-flash-preview-tts,gemini-3.8-flash-lite-tts").split(",") if m.strip()]
+                 "gemini-3.8-flash-tts,gemini-2.5-flash-preview-tts,gemini-3.8-flash-lite-tts,gemini-2.5-pro-preview-tts").split(",") if m.strip()]
 GEMINI_VERSION = "2"  # change to record every Gemini clip again
 # gemini-2.5 TTS follows a style line; gemini-3.x reads any directions aloud,
 # so it gets only the line (spelled as said) and the voice does the rest.
@@ -165,14 +165,27 @@ def next_model(model, why):
 
 
 def list_models(key):
+    """The text-to-speech models this key can use."""
     try:
         req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
                                      headers={"x-goog-api-key": key})
         with urllib.request.urlopen(req, timeout=30) as r:
-            names = [m["name"].split("/")[-1] for m in json.load(r).get("models", [])]
-        print("TTS models this key can use:", ", ".join(n for n in names if "tts" in n) or "none", file=sys.stderr)
+            models = json.load(r).get("models", [])
+        names = [m["name"].split("/")[-1] for m in models
+                 if "tts" in m["name"] and "generateContent" in m.get("supportedGenerationMethods", ["generateContent"])]
+        print("TTS models this key can use:", ", ".join(names) or "none", file=sys.stderr)
+        return names
     except Exception as err:
         print(f"Could not list models: {err}", file=sys.stderr)
+        return []
+
+
+def add_more_models(key):
+    """Each model has its own daily limit, so every TTS model the key can use
+    joins the end of the chain (flash before pro, which costs more)."""
+    extra = sorted((n for n in list_models(key) if n not in GEMINI_MODELS), key=lambda n: ("pro" in n, n))
+    if extra and not os.environ.get("GEMINI_MODELS"):
+        GEMINI_MODELS.extend(extra)
 
 
 def add_usage(meta):
@@ -308,6 +321,7 @@ def drop_long_clips(items):
 def run_gemini(todo, key):
     deadline = time.time() + TIME_BUDGET
     failed, done = [], []
+    add_more_models(key)
     print(f"Gemini: models {' -> '.join(GEMINI_MODELS)}; US${usage['usd']} of US${BUDGET_USD} spent so far")
     with ThreadPoolExecutor(GEMINI_WORKERS) as pool:
         for item in todo:
