@@ -1077,3 +1077,30 @@ function renderSettings() {
 
 renderStats();
 route();
+
+// ---------- Staying up to date ----------
+// A home-screen app on iPhone is usually resumed, not restarted, so it would
+// keep running the old version. When it comes back to the front, it checks
+// whether the site changed and reloads if so. (Not in the iPhone app build,
+// whose files are inside the app.)
+if (/^https?:$/.test(location.protocol)) {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const APP_FILES = ['index.html', 'app.js', 'styles.css', 'audio.js', 'audiokey.js', 'conversations.js', 'lessons.js', 'scenes.js', 'map.js'];
+  const fingerprint = async () => {
+    const tags = await Promise.all(APP_FILES.map((f) => fetch(f, { method: 'HEAD', cache: 'no-store' })
+      .then((r) => (r.ok ? r.headers.get('etag') || r.headers.get('last-modified') || '' : ''))));
+    return tags.includes('') ? null : tags.join('|');
+  };
+  let loaded = fingerprint().catch(() => null);
+  let lastCheck = Date.now();
+  const checkForUpdate = async () => {
+    if (Date.now() - lastCheck < 30_000) return;
+    lastCheck = Date.now();
+    const [was, now] = await Promise.all([loaded, fingerprint().catch(() => null)]);
+    if (!now) return; // offline
+    if (!was) { loaded = Promise.resolve(now); return; }
+    if (now !== was && !talk) location.reload();
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) checkForUpdate(); });
+}
