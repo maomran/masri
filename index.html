@@ -11,8 +11,31 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
+  <style>
+    /* Shown at once while the app loads (styles.css may not be in yet). */
+    #splash { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+      background: linear-gradient(#0f4c5c 0%, #16697a 74%, #e9b949 74.2%, #d49a2a 100%); color: #fff; font-family: system-ui, -apple-system, sans-serif;
+      transition: opacity .35s ease, visibility .35s; }
+    #splash.gone { opacity: 0; visibility: hidden; }
+    #splash svg { width: 180px; height: 120px; margin-bottom: 8px; }
+    #splash .ar { font-size: 3.2rem; font-weight: 800; color: #e9b949; line-height: 1; }
+    #splash .en { font-size: 1.1rem; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; }
+    #splash .dots { display: flex; gap: 7px; margin-top: 18px; }
+    #splash .dots i { width: 8px; height: 8px; border-radius: 50%; background: #fff; opacity: .4; animation: sp 1s infinite ease-in-out; }
+    #splash .dots i:nth-child(2) { animation-delay: .15s; } #splash .dots i:nth-child(3) { animation-delay: .3s; }
+    @keyframes sp { 50% { opacity: 1; transform: translateY(-4px); } }
+  </style>
 </head>
 <body>
+  <div id="splash" aria-hidden="true">
+    <svg viewBox="0 0 180 120"><circle cx="128" cy="36" r="18" fill="#e9b949"/>
+      <path d="M20 104 L70 40 L120 104Z" fill="#f4d58d"/><path d="M70 40 L120 104 L92 104Z" fill="#d49a2a"/>
+      <path d="M100 104 L132 64 L164 104Z" fill="#f4d58d"/><path d="M132 64 L164 104 L146 104Z" fill="#d49a2a"/>
+      <path d="M0 110 Q45 102 90 110 T180 110" stroke="#9ad1c8" stroke-width="5" fill="none"/></svg>
+    <div class="ar">مصري</div>
+    <div class="en">Masri</div>
+    <div class="dots"><i></i><i></i><i></i></div>
+  </div>
   <header class="topbar">
     <a href="#/" class="brand"><span class="brand-ar">مصري</span><span class="brand-en">Masri</span></a>
     <div class="stats">

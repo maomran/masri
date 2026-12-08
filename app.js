@@ -1048,6 +1048,12 @@ function renderSettings() {
     </div>
 
     <div class="card form">
+      <label>App version</label>
+      <p class="muted" id="verInfo">${onWeb ? 'Checking…' : 'Built into this iPhone app.'}</p>
+      ${onWeb ? '<button class="btn" id="checkUpdate">🔄 Check for updates</button>' : ''}
+    </div>
+
+    <div class="card form">
       <label>How to read the Latin spelling</label>
       <p class="muted"><b>2</b> = ء / ق (glottal stop) · <b>3</b> = ع · <b>7</b> = ح · <b>kh</b> = خ · <b>gh</b> = غ · <b>sh</b> = ش · doubled vowels (aa, ee, oo) are long. Capital S, T, D mark the "heavy" letters ص ط ض.</p>
     </div>`;
@@ -1068,6 +1074,22 @@ function renderSettings() {
   document.getElementById('deviceVoice').addEventListener('change', (e) => { state.settings.deviceVoice = e.target.value; save(); renderSettings(); });
   document.getElementById('showScript').addEventListener('change', (e) => { state.settings.showScript = e.target.checked; save(); });
   document.getElementById('rate').addEventListener('input', (e) => { state.settings.rate = Number(e.target.value); document.getElementById('rateVal').textContent = `${e.target.value}×`; save(); });
+  const showVersion = () => {
+    const el = document.getElementById('verInfo');
+    if (el && onWeb) el.textContent = siteDate ? `Version from ${siteDate.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : 'Version date unknown (offline?)';
+  };
+  loaded.then(showVersion);
+  document.getElementById('checkUpdate')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
+    const r = await checkForUpdate(true);
+    if (r === 'updating') { btn.textContent = 'Updating…'; return; }
+    btn.disabled = false;
+    btn.textContent = '🔄 Check for updates';
+    toast(r === 'offline' ? "Can't reach the site right now" : "You're on the latest version ✓");
+    showVersion();
+  });
   document.getElementById('reset').addEventListener('click', () => {
     if (!confirm('Reset all lessons, flashcards and points? Your settings are kept.')) return;
     state = { ...structuredClone(defaults), settings: state.settings };
@@ -1075,32 +1097,59 @@ function renderSettings() {
   });
 }
 
-renderStats();
-route();
+// ---------- Opening ----------
+// A home-screen launch always starts on the Learn map, then the splash fades.
+const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+if (standalone && !sessionStorage.getItem('masri-open')) {
+  sessionStorage.setItem('masri-open', '1');
+  if (location.hash && location.hash !== '#/') history.replaceState(null, '', '#/');
+}
+function hideSplash() {
+  requestAnimationFrame(() => setTimeout(() => {
+  const splash = document.getElementById('splash');
+  if (!splash) return;
+  splash.classList.add('gone');
+  setTimeout(() => splash.remove(), 400);
+}, 250));
+}
 
 // ---------- Staying up to date ----------
 // A home-screen app on iPhone is usually resumed, not restarted, so it would
-// keep running the old version. When it comes back to the front, it checks
-// whether the site changed and reloads if so. (Not in the iPhone app build,
-// whose files are inside the app.)
-if (/^https?:$/.test(location.protocol)) {
+// keep running the old version. When it comes back to the front (or Settings →
+// Check for updates is tapped) it checks whether the site changed and reloads.
+// Not in the iPhone app build, whose files are inside the app.
+const onWeb = /^https?:$/.test(location.protocol);
+const APP_FILES = ['index.html', 'app.js', 'styles.css', 'audio.js', 'audiokey.js', 'conversations.js', 'lessons.js', 'scenes.js', 'map.js'];
+let siteDate = null; // when the version running now was published
+async function fingerprint() {
+  const res = await Promise.all(APP_FILES.map((f) => fetch(f, { method: 'HEAD', cache: 'no-store' })));
+  const tags = res.map((r) => (r.ok ? r.headers.get('etag') || r.headers.get('last-modified') || '' : ''));
+  const dates = res.map((r) => Date.parse(r.headers.get('last-modified') || '')).filter((d) => d);
+  return { tag: tags.includes('') ? null : tags.join('|'), date: dates.length ? new Date(Math.max(...dates)) : null };
+}
+let loaded = onWeb ? fingerprint().then((f) => { siteDate = f.date; return f.tag; }).catch(() => null) : Promise.resolve(null);
+let lastCheck = Date.now();
+// Returns 'updating', 'latest', 'offline' or 'busy'.
+async function checkForUpdate(manual = false) {
+  if (!onWeb) return 'latest';
+  if (!manual && Date.now() - lastCheck < 30_000) return 'latest';
+  lastCheck = Date.now();
+  const [was, now] = await Promise.all([loaded, fingerprint().catch(() => null)]);
+  if (!now?.tag) return 'offline';
+  if (!was) { loaded = Promise.resolve(now.tag); siteDate = now.date; return 'latest'; }
+  if (now.tag === was) return 'latest';
+  if (talk && !manual) return 'busy'; // don't cut a conversation short
+  const reg = await navigator.serviceWorker?.getRegistration().catch(() => null);
+  await reg?.update().catch(() => {});
+  location.reload();
+  return 'updating';
+}
+if (onWeb) {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  const APP_FILES = ['index.html', 'app.js', 'styles.css', 'audio.js', 'audiokey.js', 'conversations.js', 'lessons.js', 'scenes.js', 'map.js'];
-  const fingerprint = async () => {
-    const tags = await Promise.all(APP_FILES.map((f) => fetch(f, { method: 'HEAD', cache: 'no-store' })
-      .then((r) => (r.ok ? r.headers.get('etag') || r.headers.get('last-modified') || '' : ''))));
-    return tags.includes('') ? null : tags.join('|');
-  };
-  let loaded = fingerprint().catch(() => null);
-  let lastCheck = Date.now();
-  const checkForUpdate = async () => {
-    if (Date.now() - lastCheck < 30_000) return;
-    lastCheck = Date.now();
-    const [was, now] = await Promise.all([loaded, fingerprint().catch(() => null)]);
-    if (!now) return; // offline
-    if (!was) { loaded = Promise.resolve(now); return; }
-    if (now !== was && !talk) location.reload();
-  };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
   window.addEventListener('pageshow', (e) => { if (e.persisted) checkForUpdate(); });
 }
+
+renderStats();
+route();
+hideSplash();
