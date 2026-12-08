@@ -132,6 +132,19 @@ model_now = [0]  # index into GEMINI_MODELS
 usage = json.loads(USAGE_FILE.read_text()) if USAGE_FILE.exists() else {"tokens_in": 0, "tokens_out": 0, "usd": 0.0, "clips": 0}
 
 
+RPM = float(os.environ.get("GEMINI_RPM") or 9)  # each model allows about 10 requests a minute
+next_slot = [0.0]
+
+
+def pace():
+    """Spaces requests out so the per-minute limit is never hit."""
+    with lock:
+        now = time.time()
+        slot = max(now, next_slot[0])
+        next_slot[0] = slot + 60 / RPM
+    time.sleep(max(0, slot - now))
+
+
 def halt(why):
     if not stop.is_set():
         print(why, file=sys.stderr)
@@ -187,6 +200,7 @@ def gemini_pcm(item, key):
                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": item["voice"].capitalize()}}},
             },
         }).encode()
+        pace()
         req = urllib.request.Request(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             data=body, headers={"content-type": "application/json", "x-goog-api-key": key})
@@ -195,13 +209,16 @@ def gemini_pcm(item, key):
                 data = json.load(r)
         except urllib.error.HTTPError as err:
             msg = err.read().decode(errors="replace")
-            if re.search(r"prepayment credits are depleted|billing", msg, re.I):
+            # Rate-limit errors also mention "plan and billing details", so only
+            # these exact messages mean the account itself can't pay.
+            if re.search(r"prepayment credits are depleted|BILLING_DISABLED|billing (is )?not enabled|billing account", msg, re.I):
                 halt(f"Gemini billing problem, add credit and run again: {msg[:300]}")
             if err.code == 429:
                 if re.search(r"PerDay|per day|daily", msg, re.I):
                     next_model(model, "Daily limit reached")
                     continue
                 wait = re.search(r'"retryDelay":\s*"(\d+)', msg)
+                print(f"Per-minute limit on {model}; waiting", file=sys.stderr)
                 time.sleep(min(int(wait.group(1)) + 1 if wait else 20, 65))
                 continue
             if err.code == 404:
