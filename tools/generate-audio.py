@@ -6,10 +6,10 @@
 
 Two sets of clips are made:
 - Microsoft's Egyptian neural voices (Shakir, Salma) through edge-tts, free.
-- Gemini text-to-speech with each character's own voice and a Cairo accent,
-  when GEMINI_API_KEY is set (needs a key with billing on: the free tier's
-  daily limit is far too small). If a limit is hit, what was recorded so far
-  is kept and the next run carries on.
+- Gemini text-to-speech with each conversation character's own voice and a
+  Cairo accent, when GEMINI_API_KEY is set (needs billing on). It moves down a
+  chain of models as each one's daily limit is used up, stops at a spending
+  cap, and keeps what it made; the next run carries on.
 
 Writes audio/<voice>/<key>.mp3 and audio/manifest.json. Only missing clips are
 recorded; clips no longer used are deleted.
@@ -35,24 +35,42 @@ EDGE_RATE = "+0%"  # natural speed; slowing it down makes it sound robotic
 EDGE_VERSION = "2"  # change to record every Microsoft clip again
 
 # ---------- Gemini ----------
-GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_TTS_MODEL"),
-                             "gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"] if m]
-GEMINI_VERSION = "1"  # change to record every Gemini clip again
+# Each TTS model has its own daily limit (about 100 a day), so the run moves
+# down this chain when one is used up. GEMINI_MODELS="a,b,c" overrides it.
+GEMINI_MODELS = [m.strip() for m in (os.environ.get("GEMINI_MODELS") or
+                 "gemini-3.8-flash-tts,gemini-2.5-flash-preview-tts,gemini-3.8-flash-lite-tts").split(",") if m.strip()]
+GEMINI_VERSION = "2"  # change to record every Gemini clip again
+# gemini-2.5 TTS follows a style line; gemini-3.x reads any directions aloud,
+# so it gets only the line (spelled as said) and the voice does the rest.
 GEMINI_PROMPT = (
-    "Read this aloud the way a friendly person from Cairo talks: everyday Egyptian Arabic (Masri), "
-    "natural relaxed pace, warm and expressive, not formal Arabic and not slow. Say ق as a glottal stop "
-    "and ج as a hard g. Read only the Arabic text, exactly as written, nothing else:\n{text}"
+    "Say this in Egyptian Arabic (Cairo dialect, not Modern Standard Arabic), the way a friendly person from "
+    "Cairo talks: natural relaxed pace, warm and expressive. Say \u0642 as a glottal stop and \u062c as a hard g. "
+    "Read only the Arabic text, exactly as written, nothing else:\n{text}"
 )
-GEMINI_WORKERS = int(os.environ.get("GEMINI_WORKERS", "3"))
+GEMINI_WORKERS = int(os.environ.get("GEMINI_WORKERS", "2"))
 TIME_BUDGET = float(os.environ.get("GEMINI_MINUTES", "45")) * 60
+LIMIT = int(os.environ.get("GEMINI_LIMIT") or 0)  # most clips to make in one run (0: no limit)
+# Spending cap across all runs, totalled in audio/gemini-usage.json (about C$5).
+BUDGET_USD = float(os.environ.get("GEMINI_BUDGET_USD") or 3.6)
+USD_PER_TOKEN_IN, USD_PER_TOKEN_OUT = 0.50 / 1e6, 10.0 / 1e6
+USAGE_FILE = ROOT / "gemini-usage.json"
+MP3_KBPS = 48
 
+
+def max_secs(text):
+    """Longer than this, the model probably read the directions aloud too."""
+    return 3 + 0.2 * len(text)
+
+
+def uses_style_line(model):
+    return model.startswith("gemini-2")
 
 def clean_stale(items):
     """Deletes clips no longer listed, and all clips of an engine whose settings changed."""
     stamp_file = ROOT / "voice-settings.json"
     stamp = {
         "edge": {"version": EDGE_VERSION, "rate": EDGE_RATE, "voices": EDGE_VOICES},
-        "gemini": {"version": GEMINI_VERSION, "prompt": GEMINI_PROMPT},
+        "gemini": {"version": GEMINI_VERSION, "prompt": GEMINI_PROMPT, "kbps": MP3_KBPS},
     }
     old = json.loads(stamp_file.read_text()) if stamp_file.exists() else {}
     if "version" in old:  # older stamp, Microsoft voices only
@@ -109,22 +127,66 @@ class StopRecording(Exception):
 
 
 stop = threading.Event()
-model_lock = threading.Lock()
-model_now = [GEMINI_MODELS[0]]
+lock = threading.Lock()
+model_now = [0]  # index into GEMINI_MODELS
+usage = json.loads(USAGE_FILE.read_text()) if USAGE_FILE.exists() else {"tokens_in": 0, "tokens_out": 0, "usd": 0.0, "clips": 0}
 
 
-def gemini_pcm(text, voice, key):
-    body = json.dumps({
-        "contents": [{"parts": [{"text": GEMINI_PROMPT.format(text=text)}]}],
-        "generationConfig": {
-            "responseModalities": ["AUDIO"],
-            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice.capitalize()}}},
-        },
-    }).encode()
-    for _ in range(8):
+def halt(why):
+    if not stop.is_set():
+        print(why, file=sys.stderr)
+    stop.set()
+    raise StopRecording()
+
+
+def next_model(model, why):
+    """Moves to the next model in the chain; stops when there is none."""
+    with lock:
+        i = model_now[0]
+        if GEMINI_MODELS[i] != model:
+            return  # another worker already moved on
+        if i + 1 >= len(GEMINI_MODELS):
+            halt(f"{why} on {model}, the last model: the next run will carry on.")
+        model_now[0] = i + 1
+        print(f"{why} on {model}; switching to {GEMINI_MODELS[i + 1]}", file=sys.stderr)
+
+
+def list_models(key):
+    try:
+        req = urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+                                     headers={"x-goog-api-key": key})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            names = [m["name"].split("/")[-1] for m in json.load(r).get("models", [])]
+        print("TTS models this key can use:", ", ".join(n for n in names if "tts" in n) or "none", file=sys.stderr)
+    except Exception as err:
+        print(f"Could not list models: {err}", file=sys.stderr)
+
+
+def add_usage(meta):
+    with lock:
+        t_in, t_out = meta.get("promptTokenCount", 0), meta.get("candidatesTokenCount", 0)
+        usage["tokens_in"] += t_in
+        usage["tokens_out"] += t_out
+        usage["usd"] = round(usage["usd"] + t_in * USD_PER_TOKEN_IN + t_out * USD_PER_TOKEN_OUT, 4)
+        usage["clips"] += 1
+        USAGE_FILE.write_text(json.dumps(usage, indent=1), encoding="utf-8")
+
+
+def gemini_pcm(item, key):
+    for _ in range(12):
         if stop.is_set():
             raise StopRecording()
-        model = model_now[0]
+        if usage["usd"] >= BUDGET_USD:
+            halt(f"Spending cap of US${BUDGET_USD} reached (total so far US${usage['usd']}).")
+        model = GEMINI_MODELS[model_now[0]]
+        text = GEMINI_PROMPT.format(text=item["text"]) if uses_style_line(model) else (item.get("say") or item["text"])
+        body = json.dumps({
+            "contents": [{"parts": [{"text": text}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": item["voice"].capitalize()}}},
+            },
+        }).encode()
         req = urllib.request.Request(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             data=body, headers={"content-type": "application/json", "x-goog-api-key": key})
@@ -133,49 +195,53 @@ def gemini_pcm(text, voice, key):
                 data = json.load(r)
         except urllib.error.HTTPError as err:
             msg = err.read().decode(errors="replace")
+            if re.search(r"prepayment credits are depleted|billing", msg, re.I):
+                halt(f"Gemini billing problem, add credit and run again: {msg[:300]}")
             if err.code == 429:
                 if re.search(r"PerDay|per day|daily", msg, re.I):
-                    print("Gemini daily limit reached; the next run will carry on.", file=sys.stderr)
-                    stop.set()
-                    raise StopRecording()
+                    next_model(model, "Daily limit reached")
+                    continue
                 wait = re.search(r'"retryDelay":\s*"(\d+)', msg)
-                time.sleep(int(wait.group(1)) + 1 if wait else 20)
+                time.sleep(min(int(wait.group(1)) + 1 if wait else 20, 65))
                 continue
-            if err.code == 404 or (err.code == 400 and "model" in msg.lower()):
-                with model_lock:
-                    if model_now[0] == model:
-                        i = GEMINI_MODELS.index(model)
-                        if i + 1 >= len(GEMINI_MODELS):
-                            print(f"No Gemini TTS model works: {msg[:300]}", file=sys.stderr)
-                            stop.set()
-                            raise StopRecording()
-                        model_now[0] = GEMINI_MODELS[i + 1]
-                        print(f"Model {model} unavailable, trying {model_now[0]}", file=sys.stderr)
+            if err.code == 404:
+                list_models(key)
+                next_model(model, "Model not found")
                 continue
             if err.code in (401, 403) or (err.code == 400 and "api key" in msg.lower()):
-                print(f"Gemini key refused ({err.code}): {msg[:300]}", file=sys.stderr)
-                stop.set()
-                raise StopRecording()
+                halt(f"Gemini key refused ({err.code}): {msg[:300]}")
             if err.code >= 500:
                 time.sleep(5)
                 continue
-            raise RuntimeError(f"HTTP {err.code}: {msg[:200]}")
+            raise RuntimeError(f"HTTP {err.code} from {model}: {msg[:200]}")
         except (urllib.error.URLError, TimeoutError):
             time.sleep(5)
             continue
+        add_usage(data.get("usageMetadata", {}))
         parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         part = next((p for p in parts if p.get("inlineData", {}).get("data")), None)
         if not part:
-            raise RuntimeError("no audio in reply")
+            raise RuntimeError(f"no audio in reply from {model}")
         m = re.search(r"rate=(\d+)", part["inlineData"].get("mimeType", ""))
         return base64.b64decode(part["inlineData"]["data"]), int(m.group(1)) if m else 24000
     raise RuntimeError("gave up after retries")
 
 
+def trim(pcm, rate):
+    """Cuts the silence at both ends (16-bit mono PCM)."""
+    import array
+    a = array.array("h", pcm)
+    loud = [i for i in range(0, len(a), 240) if max(map(abs, a[i:i + 240]), default=0) > 500]
+    if not loud:
+        return pcm
+    pad = rate // 10
+    return a[max(loud[0] - pad, 0):min(loud[-1] + 240 + pad, len(a))].tobytes()
+
+
 def to_mp3(pcm, rate):
     import lameenc
     enc = lameenc.Encoder()
-    enc.set_bit_rate(48)
+    enc.set_bit_rate(MP3_KBPS)
     enc.set_in_sample_rate(rate)
     enc.set_channels(1)
     enc.set_quality(2)
@@ -184,36 +250,53 @@ def to_mp3(pcm, rate):
 
 def gemini_record(item, key, deadline, failed, done):
     path = ROOT / item["voice"] / f"{item['key']}.mp3"
-    text = item["text"]
     for attempt in range(3):
-        if stop.is_set() or time.time() > deadline:
+        if stop.is_set() or time.time() > deadline or (LIMIT and len(done) >= LIMIT):
             stop.set()
             return
         try:
-            pcm, rate = gemini_pcm(text, item["voice"], key)
+            pcm, rate = gemini_pcm(item, key)
+            pcm = trim(pcm, rate)
             secs = len(pcm) / 2 / rate
-            # Sometimes the model reads the instructions too, or says nothing.
-            if secs < 0.3 or secs > 4 + len(text) * 0.25:
+            if secs < 0.3 or secs > max_secs(item["text"]):
                 raise RuntimeError(f"odd length {secs:.1f}s")
-            path.write_bytes(to_mp3(pcm, rate))
-            done.append(item)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(to_mp3(pcm, rate))
+            tmp.replace(path)
+            with lock:
+                done.append(item)
+                if len(done) % 25 == 0:
+                    print(f"  {len(done)} Gemini clips so far (US${usage['usd']} spent in total)")
             return
         except StopRecording:
             return
         except Exception as err:
             if attempt == 2:
-                print(f"FAILED gemini {item['voice']} {text!r}: {err}", file=sys.stderr)
+                print(f"FAILED gemini {item['voice']} {item['text']!r}: {err}", file=sys.stderr)
                 failed.append(item)
+
+
+def drop_long_clips(items):
+    """Deletes Gemini clips longer than the line allows (they read the directions too)."""
+    n = 0
+    for i in items:
+        f = ROOT / i["voice"] / f"{i['key']}.mp3"
+        if f.exists() and f.stat().st_size * 8 / (MP3_KBPS * 1000) > max_secs(i["text"]) + 0.5:
+            f.unlink()
+            n += 1
+    if n:
+        print(f"Deleted {n} Gemini clips that were too long; they will be made again.")
 
 
 def run_gemini(todo, key):
     deadline = time.time() + TIME_BUDGET
     failed, done = [], []
+    print(f"Gemini: models {' -> '.join(GEMINI_MODELS)}; US${usage['usd']} of US${BUDGET_USD} spent so far")
     with ThreadPoolExecutor(GEMINI_WORKERS) as pool:
         for item in todo:
             pool.submit(gemini_record, item, key, deadline, failed, done)
-    print(f"Gemini: recorded {len(done)}, failed {len(failed)}, left for the next run {len(todo) - len(done) - len(failed)}")
-
+    print(f"Gemini: recorded {len(done)}, failed {len(failed)}, left for the next run {len(todo) - len(done) - len(failed)}; "
+          f"US${usage['usd']} spent in total")
 
 def main():
     items = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -221,9 +304,18 @@ def main():
         (ROOT / v).mkdir(parents=True, exist_ok=True)
     clean_stale(items)
 
+    redo = os.environ.get("GEMINI_REDO", "").strip().lower()
+    gem_items = [i for i in items if i["engine"] == "gemini"]
+    for i in gem_items:  # GEMINI_REDO=all, or a voice name such as charon
+        f = ROOT / i["voice"] / f"{i['key']}.mp3"
+        if redo and redo in ("all", i["voice"]) and f.exists():
+            f.unlink()
+    drop_long_clips(gem_items)
+
     missing = [i for i in items if not (ROOT / i["voice"] / f"{i['key']}.mp3").exists()]
     edge_todo = [i for i in missing if i["engine"] == "edge"]
-    gem_todo = [i for i in missing if i["engine"] == "gemini"]
+    # Conversations first, in the order they are played, then everything else.
+    gem_todo = sorted((i for i in missing if i["engine"] == "gemini"), key=lambda i: i.get("order", 1e9))
     print(f"{len(items)} clips listed; to record: {len(edge_todo)} Microsoft, {len(gem_todo)} Gemini")
 
     edge_failed = asyncio.run(run_edge(edge_todo)) if edge_todo else []
