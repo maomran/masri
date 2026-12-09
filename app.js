@@ -90,7 +90,8 @@ const routes = [
   [/^#\/quiz\/([\w-]+)$/, (m) => renderQuiz(m[1])],
   [/^#\/review$/, renderReview],
   [/^#\/talk(?:\/([\w-]+))?$/, (m) => renderTalk(m[1])],
-  [/^#\/settings$/, renderSettings],
+  [/^#\/settings(?:\/(\w+))?$/, (m) => renderSettings(m[1])],
+  [/^#\/practice(?:\/([\w-]+))?$/, (m) => renderPractice(m[1])],
 ];
 
 function route() {
@@ -99,7 +100,7 @@ function route() {
   const hit = routes.find(([re]) => re.test(hash));
   if (!hit) { location.replace('#/'); return; }
   hit[1](hash.match(hit[0]));
-  const tab = hash.startsWith('#/talk') ? 'talk' : hash.startsWith('#/review') ? 'review' : hash.startsWith('#/settings') ? 'settings' : 'learn';
+  const tab = hash.startsWith('#/talk') ? 'talk' : /^#\/(practice|review)/.test(hash) ? 'practice' : hash.startsWith('#/settings') ? 'settings' : 'learn';
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   $view.focus({ preventScroll: true });
@@ -823,6 +824,249 @@ function playTalk(id) {
   progress();
 }
 
+// ---------- Quiz tab: practise the conversations ----------
+// The Talk conversations become quizzes: hear a character's line and pick the
+// right reply, say what it means, build the reply word by word, or pick what
+// you heard. "mix" draws lines from every conversation.
+const youVoice = (g) => (g === 'f' ? 'youf' : 'you');
+const fillLine = (l, g) => l.map((x) => forGender(x, g));
+
+// Every line a character says that has replies, with the good and bad replies.
+function convoItems(c, g) {
+  const order = ['start', ...Object.keys(c.nodes).filter((k) => k !== 'start')];
+  return order.map((id) => c.nodes[id]).filter((n) => n?.replies?.length).map((n) => ({
+    c,
+    npc: fillLine(n.npc, g),
+    good: n.replies.filter((r) => !r.bad).map((r) => fillLine(r.say, g)),
+    bad: n.replies.filter((r) => r.bad).map((r) => ({ say: fillLine(r.say, g), why: r.bad })),
+  })).filter((it) => it.good.length);
+}
+
+function buildPractice(id, g) {
+  const all = CONVERSATIONS.flatMap((c) => convoItems(c, g));
+  const items = id === 'mix' ? shuffle(all).slice(0, 10) : convoItems(CONVERSATIONS.find((c) => c.id === id), g);
+  const pool = all.flatMap((it) => it.good); // other replies, for wrong options
+  const npcPool = all.map((it) => it.npc);
+  const n = Math.min(10, Math.max(6, items.length));
+  const types = ['reply', 'meaning', 'build', 'reply', 'listen'];
+  const qs = [];
+  for (let i = 0; i < n; i++) {
+    const it = items[i % items.length];
+    let type = types[i % types.length];
+    const answer = it.good[Math.floor(Math.random() * it.good.length)];
+    const words = answer[0].split(/\s+/);
+    if (type === 'build' && (words.length < 2 || words.length > 7)) type = 'reply';
+    const goodAr = new Set(it.good.map((r) => r[0]));
+    const others = (list, same) => shuffle(list.filter((x) => !same(x))).slice(0, 2);
+    if (type === 'meaning') {
+      const wrong = others(npcPool, (x) => x[2] === it.npc[2]);
+      qs.push({ type, it, answer: it.npc, opts: shuffle([it.npc, ...wrong]) });
+    } else if (type === 'build') {
+      let tiles = shuffle(words.map((w, k) => ({ w, k })));
+      if (tiles.every((t, k) => t.k === k)) tiles = tiles.reverse();
+      qs.push({ type, it, answer, tiles });
+    } else {
+      const bad = type === 'reply' ? it.bad.slice(0, 1).map((b) => b.say) : [];
+      const wrong = [...bad, ...others(pool, (x) => goodAr.has(x[0]) || bad.some((b) => b[0] === x[0]))].slice(0, 2);
+      qs.push({ type, it, answer, opts: shuffle([answer, ...wrong]) });
+    }
+  }
+  return qs;
+}
+
+function renderPractice(id) {
+  if (id) return playPractice(id);
+  const g = state.settings.gender;
+  const best = (cid) => state.quizzes?.[cid];
+  $view.innerHTML = `
+    <header class="page-head">
+      <div><h1>Quiz</h1><p>Practise the conversations: hear a line, then pick, build or say your reply</p></div>
+      ${g ? `<button class="total-pill" id="switchG">${g === 'f' ? '👩 As a woman' : '🧔 As a man'}</button>` : ''}
+    </header>
+    ${g ? '' : genderPicker('')}
+    <a class="card quiz-mix" href="#/practice/mix">
+      <span class="qm-ico">🎲</span>
+      <span><b>Mixed quiz</b><small>Ten lines from every conversation</small></span>
+      ${best('mix') ? `<span class="stars">${starsOf(best('mix'))}</span>` : '<span class="lc-chev">›</span>'}
+    </a>
+    ${['Beginner', 'Intermediate', 'Advanced'].map((lv) => {
+      const list = CONVERSATIONS.filter((c) => c.level === lv);
+      if (!list.length) return '';
+      return `<h2><span class="lvl lvl-${lv.toLowerCase()}">${lv}</span></h2>
+      <div class="grid scen-grid">
+        ${list.map((c) => `<a class="card scen" href="#/practice/${c.id}">
+            <div class="thumb">${sceneSVG(c.scene)}${avatar(c.npc)}</div>
+            <b>${c.icon} ${esc(c.title)}</b><small>${convoItems(c, g || 'm').length} lines${best(c.id) ? ` · <span class="stars">${starsOf(best(c.id))}</span>` : ''}</small></a>`).join('')}
+      </div>`;
+    }).join('')}
+    ${Object.keys(state.srs).length ? `<a class="card quiz-mix review-link" href="#/review"><span class="qm-ico">🃏</span>
+      <span><b>Word flashcards</b><small>${dueCards().length ? `${dueCards().length} words due for review` : 'All caught up'}</small></span><span class="lc-chev">›</span></a>` : ''}`;
+  wireGenderPicker(() => renderPractice());
+  document.getElementById('switchG')?.addEventListener('click', () => {
+    state.settings.gender = state.settings.gender === 'f' ? 'm' : 'f';
+    save();
+    renderPractice();
+  });
+}
+
+function playPractice(id) {
+  const c = id === 'mix' ? null : CONVERSATIONS.find((x) => x.id === id);
+  if (id !== 'mix' && !c) { location.replace('#/practice'); return; }
+  const g = state.settings.gender;
+  if (!g) {
+    $view.innerHTML = `<a class="back" href="#/practice">← Quiz</a>${genderPicker('')}`;
+    wireGenderPicker(() => playPractice(id));
+    return;
+  }
+  const qs = buildPractice(id, g);
+  const title = c ? `${c.icon} ${esc(c.title)}` : '🎲 Mixed quiz';
+  const script = state.settings.showScript;
+  let at = 0;
+  let correct = 0;
+  const missed = [];
+
+  const line = (l, cls = '') => `${script ? `<span class="ar ${cls}" dir="rtl" lang="ar">${esc(l[0])}</span>` : ''}<span class="tr">${esc(l[1])}</span>`;
+  const npcSays = (q, showText = true) => `
+    <div class="pq-npc">
+      <div class="pq-av">${avatar(q.it.c.npc)}</div>
+      <div class="pq-bubble"><small>${esc(CAST[q.it.c.npc].name)}${c ? '' : ` · ${esc(q.it.c.title)}`}</small>
+        ${showText ? line(q.it.npc) : '<span class="muted">Listen…</span>'}
+        <button class="say" data-say="${esc(q.it.npc[0])}" data-who="${q.it.c.npc}" aria-label="Hear it again">🔊</button>
+      </div>
+    </div>`;
+
+  const show = () => {
+    if (at >= qs.length) return finish();
+    const q = qs[at];
+    let body = '';
+    if (q.type === 'reply') {
+      body = `${npcSays(q)}<p class="q-label">What do you say back?</p>`;
+    } else if (q.type === 'meaning') {
+      body = `${npcSays(q)}<p class="q-label">What did ${esc(CAST[q.it.c.npc].name)} say?</p>`;
+    } else if (q.type === 'listen') {
+      body = `${npcSays(q)}<p class="q-label">Listen to your reply. Which one is it?</p>
+        <div class="q-word"><button class="say huge" data-say="${esc(q.answer[0])}" data-who="${youVoice(g)}">🔊</button><small>Tap to listen again</small></div>`;
+    } else {
+      body = `${npcSays(q)}<p class="q-label">Build your reply: <b>${esc(q.answer[2])}</b></p>
+        <div class="pq-built" id="built" dir="rtl"></div>
+        <div class="pq-tiles" id="tiles" dir="rtl">${q.tiles.map((t, j) => `<button class="pq-tile" data-j="${j}">${esc(t.w)}</button>`).join('')}</div>
+        <div class="row pq-build-actions"><button class="btn ghost small" id="undo">↩ Undo</button><button class="btn primary" id="check" disabled>Check</button></div>`;
+    }
+    const opts = q.opts ? `<div class="opts">${q.opts.map((o, j) => `<button class="opt" data-j="${j}">${
+      q.type === 'meaning' ? `<span class="en">${esc(o[2])}</span>` : line(o, 'small')}</button>`).join('')}</div>` : '';
+    const mic = q.type === 'reply' && SpeechRec ? '<button class="btn small vp-mic" id="pqMic">🎤 Or say it</button>' : '';
+    $view.innerHTML = `
+      <div class="pq-head"><a class="icon-button" href="#/practice" aria-label="Back to Quiz">‹</a><b>${title}</b><span class="muted">${at + 1}/${qs.length}</span></div>
+      <div class="progress"><div style="width:${(at / qs.length) * 100}%"></div></div>
+      <div class="card quiz pq">${body}${opts}${mic}<div id="feedback"></div></div>`;
+
+    if (q.type === 'listen') speak(q.answer[0], youVoice(g));
+    else speak(q.it.npc[0], q.it.c.npc);
+
+    const done = (ok, chosen) => {
+      if (ok) correct++; else missed.push(q);
+      const ans = q.type === 'meaning' ? q.it.npc : q.answer;
+      const why = !ok && q.type === 'reply' ? q.it.bad.find((b) => b.say[0] === chosen?.[0])?.why : '';
+      document.getElementById('feedback').innerHTML = `
+        <p class="fb ${ok ? 'ok' : 'no'}">${ok ? ['Shaater! شاطر 👏', 'Tamaam! تمام ✨', 'Momtaaz! ممتاز 🎉'][Math.floor(Math.random() * 3)]
+          : `${why ? `${esc(why)}<br>` : 'Not quite. '}Answer: <b>${esc(ans[1])}</b> = ${esc(ans[2])}`}</p>
+        <button class="btn primary" id="nextQ">${at + 1 < qs.length ? 'Next →' : 'See results'}</button>`;
+      if (q.type !== 'meaning' && q.type !== 'listen') speak(q.answer[0], youVoice(g));
+      document.getElementById('nextQ').addEventListener('click', () => { at++; show(); });
+      document.getElementById('nextQ').focus({ preventScroll: true });
+      document.getElementById('pqMic')?.remove();
+    };
+
+    $view.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => {
+      const o = q.opts[Number(b.dataset.j)];
+      const ok = o === q.answer;
+      $view.querySelectorAll('.opt').forEach((x) => {
+        x.disabled = true;
+        if (q.opts[Number(x.dataset.j)] === q.answer) x.classList.add('right');
+      });
+      if (!ok) b.classList.add('wrong');
+      done(ok, o);
+    }));
+
+    if (q.type === 'build') {
+      const picked = [];
+      const built = document.getElementById('built');
+      const check = document.getElementById('check');
+      const redraw = () => {
+        built.innerHTML = picked.map((j) => `<span class="pq-tile on">${esc(q.tiles[j].w)}</span>`).join('');
+        $view.querySelectorAll('#tiles .pq-tile').forEach((t) => { t.disabled = picked.includes(Number(t.dataset.j)); });
+        check.disabled = picked.length !== q.tiles.length;
+      };
+      $view.querySelectorAll('#tiles .pq-tile').forEach((t) => t.addEventListener('click', () => { picked.push(Number(t.dataset.j)); redraw(); }));
+      document.getElementById('undo').addEventListener('click', () => { picked.pop(); redraw(); });
+      check.addEventListener('click', () => {
+        const ok = picked.map((j) => q.tiles[j].w).join(' ') === q.answer[0].split(/\s+/).join(' ');
+        built.classList.add(ok ? 'right' : 'wrong');
+        $view.querySelectorAll('.pq-tile, #undo, #check').forEach((x) => { x.disabled = true; });
+        done(ok);
+      });
+    }
+
+    document.getElementById('pqMic')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget;
+      const rec = new SpeechRec();
+      rec.lang = 'ar-EG';
+      rec.maxAlternatives = 5;
+      btn.classList.add('live');
+      btn.textContent = '🎤 Listening…';
+      rec.onresult = (ev) => {
+        const heard = [...ev.results[0]].map((a) => a.transcript);
+        const best = Math.max(...heard.map((h) => matchScore(h, q.answer[0])));
+        if (best >= 0.6) {
+          $view.querySelectorAll('.opt').forEach((x) => {
+            x.disabled = true;
+            if (q.opts[Number(x.dataset.j)] === q.answer) x.classList.add('right');
+          });
+          done(true);
+        } else {
+          toast(`Heard: “${heard[0]}”. Try again, or tap an answer.`, 3500);
+        }
+      };
+      rec.onend = () => { btn.classList.remove('live'); btn.textContent = '🎤 Or say it'; };
+      rec.onerror = () => toast('The microphone is not available here. Tap an answer instead.');
+      rec.start();
+    });
+  };
+
+  const finish = () => {
+    const pct = Math.round((correct / qs.length) * 100);
+    const stars = pct >= 90 ? 3 : pct >= 70 ? 2 : 1;
+    state.quizzes = state.quizzes || {};
+    state.quizzes[id] = Math.max(state.quizzes[id] || 0, stars);
+    addXp(correct * 10);
+    const seen = new Set();
+    const review = missed.filter((q) => {
+      const l = q.type === 'meaning' ? q.it.npc : q.answer;
+      return !seen.has(l[0]) && seen.add(l[0]);
+    });
+    $view.innerHTML = `
+      <div class="card result">
+        <div class="ring big" style="--p:${pct}"><span>${pct}%</span></div>
+        <div class="stars big">${starsOf(stars)}</div>
+        <h1>${stars === 3 ? 'Mumtaaz! ممتاز' : stars === 2 ? 'Shaater! شاطر' : 'Kwayyis! كويس'}</h1>
+        <p class="muted">${correct} of ${qs.length} right · +${correct * 10} points</p>
+        ${review.length ? `<h3>Lines to practise</h3><ul class="missed">${review.map((q) => {
+          const l = q.type === 'meaning' ? q.it.npc : q.answer;
+          const who = q.type === 'meaning' ? q.it.c.npc : youVoice(g);
+          return `<li><button class="say" data-say="${esc(l[0])}" data-who="${who}">🔊</button><b>${esc(l[1])}</b> — ${esc(l[2])}</li>`;
+        }).join('')}</ul>` : ''}
+        <div class="actions">
+          <a class="btn" href="#/practice/${id}" id="retry">↻ Try again</a>
+          ${c ? `<a class="btn" href="#/talk/${c.id}">🎬 Watch it</a>` : ''}
+          <a class="btn primary" href="#/practice">All quizzes</a>
+        </div>
+      </div>`;
+    document.getElementById('retry').addEventListener('click', (e) => { e.preventDefault(); playPractice(id); });
+  };
+
+  show();
+}
+
 // ---------- Quiz ----------
 function buildQuestions(l) {
   const n = Math.min(10, l.words.length);
@@ -1005,99 +1249,163 @@ function renderReview() {
 }
 
 // ---------- Settings ----------
-function renderSettings() {
+// A grid of tiles, each opening its own page, with the version at the bottom.
+const SETTINGS_PAGES = [
+  { id: 'you', e: '👤', t: 'You', ar: 'إنت', c: '#16697a' },
+  { id: 'voice', e: '🔊', t: 'Voices', ar: 'الأصوات', c: '#b5651d' },
+  { id: 'look', e: '🌓', t: 'Appearance', ar: 'الشكل', c: '#5e4a72' },
+  { id: 'progress', e: '⭐', t: 'Progress', ar: 'التقدم', c: '#c08a1e' },
+  { id: 'franco', e: '🔤', t: 'Reading Franco', ar: 'الفرانكو', c: '#2f8f5b' },
+];
+
+function renderSettings(sub) {
   const s = state.settings;
-  $view.innerHTML = `
-    <h1>Settings</h1>
-    <div class="card form">
-      <label>You speak as</label>
-      <div class="provider-pick" id="genderPick">
-        <button class="seg ${s.gender === 'm' ? 'active' : ''}" data-gp="m">🧔 A man</button>
-        <button class="seg ${s.gender === 'f' ? 'active' : ''}" data-gp="f">👩 A woman</button>
+  const page = SETTINGS_PAGES.find((p) => p.id === sub);
+  if (!page) {
+    $view.innerHTML = `
+      <header class="page-head"><div><h1>Settings</h1><p>الإعدادات</p></div></header>
+      <div class="set-grid">
+        ${SETTINGS_PAGES.map((p) => `<a class="set-tile" href="#/settings/${p.id}" style="--c:${p.c}">
+          <span class="set-ico">${p.e}</span><b>${p.t}</b><span lang="ar">${p.ar}</span></a>`).join('')}
       </div>
-      <p class="muted">Used in Talk, where some words change: <i>3aayiz / 3ayza</i>, <i>inta / inti</i>.</p>
+      <div class="ver-box">
+        <p id="verInfo">${onWeb ? 'Checking…' : 'Built into this iPhone app.'}</p>
+        ${onWeb ? '<button class="btn ghost" id="checkUpdate">🔄 Check for updates</button>' : ''}
+      </div>`;
+    const showVersion = () => {
+      const el = document.getElementById('verInfo');
+      if (el && onWeb) el.textContent = siteDate ? `Version from ${siteDate.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : 'Version date unknown (offline?)';
+    };
+    loaded.then(showVersion);
+    document.getElementById('checkUpdate')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Checking…';
+      const r = await checkForUpdate(true);
+      if (r === 'updating') { btn.textContent = 'Updating…'; return; }
+      btn.disabled = false;
+      btn.textContent = '🔄 Check for updates';
+      toast(r === 'offline' ? "Can't reach the site right now" : "You're on the latest version ✓");
+      showVersion();
+    });
+    return;
+  }
 
-      <label class="switch"><input type="checkbox" id="showScript" ${s.showScript ? 'checked' : ''}> Show Arabic script</label>
-
-      <label>Voice</label>
-      <div class="provider-pick" id="voicePick">
-        <button class="seg ${s.voiceSource !== 'device' ? 'active' : ''}" data-v="auto">🇪🇬 Egyptian voices</button>
-        <button class="seg ${s.voiceSource === 'device' ? 'active' : ''}" data-v="device">📱 Device voice</button>
+  const body = {
+    you: () => `
+      <div class="card form">
+        <label>You speak as</label>
+        <div class="provider-pick" id="genderPick">
+          <button class="seg ${s.gender === 'm' ? 'active' : ''}" data-gp="m">🧔 A man</button>
+          <button class="seg ${s.gender === 'f' ? 'active' : ''}" data-gp="f">👩 A woman</button>
+        </div>
+        <p class="muted">Egyptian Arabic changes some words for who's speaking and who you talk to: <i>3aayiz / 3ayza</i>, <i>inta / inti</i>. Your lines in Talk and Quiz match this.</p>
+      </div>`,
+    voice: () => `
+      <div class="card form">
+        <label>Voice</label>
+        <div class="provider-pick" id="voicePick">
+          <button class="seg ${s.voiceSource !== 'device' ? 'active' : ''}" data-v="auto">🇪🇬 Egyptian voices</button>
+          <button class="seg ${s.voiceSource === 'device' ? 'active' : ''}" data-v="device">📱 Device voice</button>
+        </div>
+        <p class="muted">${s.voiceSource !== 'device'
+          ? "Recorded voices: each character's own Gemini voice in Cairo Arabic where it's ready, Microsoft's Egyptian voices (Shakir, Salma) for the rest."
+          : 'Uses a voice installed on this device. Few devices have an Egyptian one.'}</p>
+        <p class="muted" id="recInfo">Recorded clips: checking…</p>
+        <div class="row"><button class="btn small" id="testShakir">🔊 Test a man's voice</button><button class="btn small" id="testSalma">🔊 Test a woman's voice</button></div>
+        <p class="muted" id="playedWith"></p>
       </div>
-      <p class="muted">${s.voiceSource !== 'device'
-        ? 'Recordings of Microsoft\'s Egyptian voices: Shakir for men, Salma for women.'
-        : 'Uses a voice installed on this device. Few devices have an Egyptian one.'}</p>
-      <p class="muted" id="recInfo">Recorded Egyptian clips: checking…</p>
-      <div class="row"><button class="btn small" id="testShakir">🔊 Test a man's voice</button><button class="btn small" id="testSalma">🔊 Test a woman's voice</button></div>
-      <p class="muted" id="playedWith"></p>
-      <details><summary class="muted">Device voice</summary>
-        <select id="deviceVoice" aria-label="Device voice">
+      <div class="card form">
+        <label for="deviceVoice">Device voice</label>
+        <select id="deviceVoice">
           <option value="">Automatic (best available)</option>
           ${deviceVoices().map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === s.deviceVoice ? 'selected' : ''}>${isEgyptianVoice(v) ? '🇪🇬 ' : ''}${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
         </select>
-        <p class="muted">Now: ${chosenDeviceVoice() ? esc(`${chosenDeviceVoice().name} (${chosenDeviceVoice().lang})`) : 'none found'}</p>
+        <p class="muted">Now: ${chosenDeviceVoice() ? esc(`${chosenDeviceVoice().name} (${chosenDeviceVoice().lang})`) : 'none found'}. Used only when a line has no recording.</p>
         <label for="rate">Device voice speed <small id="rateVal">${s.rate}×</small></label>
         <input type="range" id="rate" min="0.5" max="1.2" step="0.05" value="${s.rate}">
-      </details>
-    </div>
+      </div>`,
+    look: () => `
+      <div class="card form">
+        <label>Theme</label>
+        <div class="provider-pick" id="themePick">
+          <button class="seg ${(s.theme || 'auto') === 'auto' ? 'active' : ''}" data-t="auto">📱 Match device</button>
+          <button class="seg ${s.theme === 'light' ? 'active' : ''}" data-t="light">☀️ Light</button>
+          <button class="seg ${s.theme === 'dark' ? 'active' : ''}" data-t="dark">🌙 Dark</button>
+        </div>
+        <label class="switch"><input type="checkbox" id="showScript" ${s.showScript ? 'checked' : ''}> Show Arabic script</label>
+        <p class="muted">Off: only the Latin spelling (Franco) is shown, for learning by ear first.</p>
+      </div>`,
+    progress: () => `
+      <div class="card form">
+        <div class="stat-row">
+          <div><b>${Object.keys(state.known || {}).length}</b><small>words known</small></div>
+          <div><b>${Object.values(state.progress).filter((p) => p.done).length}</b><small>lessons done</small></div>
+          <div><b>${Object.keys(state.talks || {}).length}</b><small>conversations</small></div>
+          <div><b>${state.xp}</b><small>points</small></div>
+        </div>
+        <p class="muted">🔥 ${state.streak?.count || 0}-day streak</p>
+        <button class="btn danger" id="reset">Reset all progress</button>
+      </div>`,
+    franco: () => `
+      <div class="card form">
+        <p>The Latin spelling is <b>Franco</b>, the way Egyptians type Arabic on their phones:</p>
+        <ul class="franco">
+          <li><b>2</b> = ء / ق, a little stop, like the middle of "uh-oh"</li>
+          <li><b>3</b> = ع, a deep "a" from the throat</li>
+          <li><b>7</b> = ح, a breathy h</li>
+          <li><b>kh</b> = خ, like Scottish "loch" · <b>gh</b> = غ, a gargled r</li>
+          <li><b>sh</b> = ش · <b>g</b> = ج, a hard g, as in "go"</li>
+          <li>Doubled vowels (aa, ee, oo) are long</li>
+          <li>Capital <b>S, T, D</b> are the "heavy" letters ص ط ض</li>
+        </ul>
+      </div>`,
+  }[page.id];
 
-    <div class="card form">
-      <label>Progress</label>
-      <p>${Object.keys(state.known || {}).length} words known · ${Object.values(state.progress).filter((p) => p.done).length} lessons complete · ${state.xp} points</p>
-      <button class="btn danger" id="reset">Reset all progress</button>
-    </div>
+  $view.innerHTML = `
+    <div class="pq-head"><a class="icon-button" href="#/settings" aria-label="Back to Settings">‹</a>
+      <b>${page.e} ${page.t} <span lang="ar" class="muted">${page.ar}</span></b><span></span></div>
+    ${body()}`;
 
-    <div class="card form">
-      <label>App version</label>
-      <p class="muted" id="verInfo">${onWeb ? 'Checking…' : 'Built into this iPhone app.'}</p>
-      ${onWeb ? '<button class="btn" id="checkUpdate">🔄 Check for updates</button>' : ''}
-    </div>
-
-    <div class="card form">
-      <label>How to read the Latin spelling</label>
-      <p class="muted"><b>2</b> = ء / ق (glottal stop) · <b>3</b> = ع · <b>7</b> = ح · <b>kh</b> = خ · <b>gh</b> = غ · <b>sh</b> = ش · doubled vowels (aa, ee, oo) are long. Capital S, T, D mark the "heavy" letters ص ط ض.</p>
-    </div>`;
-
-  recordedKinds().then(({ microsoft, gemini }) => {
-    const el = document.getElementById('recInfo');
-    if (el) el.textContent = microsoft + gemini
-      ? `Recorded clips: ✓ ${gemini} Gemini character voices · ${microsoft} Microsoft`
-      : 'Recorded Egyptian clips: not loaded (offline?). The device voice is used until then.';
-  });
-  for (const [id, who] of [['testShakir', 'karim'], ['testSalma', 'salma']]) {
-    document.getElementById(id).addEventListener('click', (e) => {
-      speak('أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟', who, e.currentTarget).then(() => {
-        document.getElementById('playedWith').textContent = `Played with: ${lastVoice()}`;
-      });
-    });
-  }
-  $view.querySelectorAll('#genderPick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.gender = b.dataset.gp; save(); renderSettings(); }));
-  $view.querySelectorAll('#voicePick .seg').forEach((b) => b.addEventListener('click', () => { state.settings.voiceSource = b.dataset.v; save(); renderSettings(); }));
-  document.getElementById('deviceVoice').addEventListener('change', (e) => { state.settings.deviceVoice = e.target.value; save(); renderSettings(); });
-  document.getElementById('showScript').addEventListener('change', (e) => { state.settings.showScript = e.target.checked; save(); });
-  document.getElementById('rate').addEventListener('input', (e) => { state.settings.rate = Number(e.target.value); document.getElementById('rateVal').textContent = `${e.target.value}×`; save(); });
-  const showVersion = () => {
-    const el = document.getElementById('verInfo');
-    if (el && onWeb) el.textContent = siteDate ? `Version from ${siteDate.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : 'Version date unknown (offline?)';
-  };
-  loaded.then(showVersion);
-  document.getElementById('checkUpdate')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    btn.textContent = 'Checking…';
-    const r = await checkForUpdate(true);
-    if (r === 'updating') { btn.textContent = 'Updating…'; return; }
-    btn.disabled = false;
-    btn.textContent = '🔄 Check for updates';
-    toast(r === 'offline' ? "Can't reach the site right now" : "You're on the latest version ✓");
-    showVersion();
-  });
-  document.getElementById('reset').addEventListener('click', () => {
-    if (!confirm('Reset all lessons, flashcards and points? Your settings are kept.')) return;
+  const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
+  $view.querySelectorAll('#genderPick .seg').forEach((b) => b.addEventListener('click', () => { s.gender = b.dataset.gp; save(); renderSettings(sub); }));
+  $view.querySelectorAll('#voicePick .seg').forEach((b) => b.addEventListener('click', () => { s.voiceSource = b.dataset.v; save(); renderSettings(sub); }));
+  $view.querySelectorAll('#themePick .seg').forEach((b) => b.addEventListener('click', () => { s.theme = b.dataset.t; save(); applyTheme(); renderSettings(sub); }));
+  on('deviceVoice', 'change', (e) => { s.deviceVoice = e.target.value; save(); renderSettings(sub); });
+  on('showScript', 'change', (e) => { s.showScript = e.target.checked; save(); });
+  on('rate', 'input', (e) => { s.rate = Number(e.target.value); document.getElementById('rateVal').textContent = `${e.target.value}×`; save(); });
+  on('reset', 'click', () => {
+    if (!confirm('Reset all lessons, flashcards, quizzes and points? Your settings are kept.')) return;
     state = { ...structuredClone(defaults), settings: state.settings };
-    save(); toast('Progress reset'); renderSettings();
+    save(); toast('Progress reset'); renderSettings(sub);
   });
+  if (page.id === 'voice') {
+    recordedKinds().then(({ microsoft, gemini }) => {
+      const el = document.getElementById('recInfo');
+      if (el) el.textContent = microsoft + gemini
+        ? `Recorded clips: ✓ ${gemini} Gemini character voices · ${microsoft} Microsoft`
+        : 'Recorded clips: not loaded (offline?). The device voice is used until then.';
+    });
+    for (const [id, who] of [['testShakir', 'karim'], ['testSalma', 'salma']]) {
+      on(id, 'click', (e) => {
+        speak('أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟', who, e.currentTarget).then(() => {
+          document.getElementById('playedWith').textContent = `Played with: ${lastVoice()}`;
+        });
+      });
+    }
+  }
 }
+
+// Light, dark, or whatever the device uses.
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const t = state.settings.theme || 'auto';
+  const dark = t === 'dark' || (t === 'auto' && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0b2a33' : '#0f4c5c');
+}
+darkQuery.addEventListener?.('change', applyTheme);
+applyTheme();
 
 // ---------- Opening ----------
 // A home-screen launch always starts on the Learn map, then the splash fades.

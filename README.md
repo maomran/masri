@@ -10,7 +10,9 @@ No build step for the web: plain HTML, CSS and JavaScript modules.
   as stops along the river. A *List* view shows them by level (Beginner · Intermediate · Advanced) instead.
   Each lesson opens on its vocabulary as flashcards: hear the word, flip for the meaning, then *I know it* or
   *Still learning*. Each lesson also has an illustrated conversation (watch it, or play one part), a quiz and short tips.
-- **Review**: words you know come back on a spaced schedule (Leitner boxes) so they stick.
+- **Quiz**: every Talk conversation is also a quiz. A character says their line and you pick the right reply (or
+  say it out loud), say what they meant, build your reply from word tiles, or pick the reply you heard. A *Mixed quiz*
+  draws lines from all of them. Word flashcards (spaced review, Leitner boxes) are linked at the bottom of the Quiz tab.
 - **Talk**: 16 branching conversations, from ordering at an ahwa, taking a taxi, checking into a hotel and eating
   koshari to haggling for a camel at the pyramids, dinner with a friend's family, getting a repair done, a job interview
   and the Ahly-or-Zamalek debate. Each plays like a short video: the camera cuts to whoever is speaking, subtitles
@@ -19,6 +21,8 @@ No build step for the web: plain HTML, CSS and JavaScript modules.
 - **Egyptian voices**: every word and line is recorded ahead of time with Microsoft's Egyptian neural voices,
   Shakir (men) and Salma (women), so it plays instantly, for free, with no key. The device's Arabic voice is only a
   last resort.
+- **Settings** is a grid of pages (You, Voices, Appearance, Progress, Reading Franco) with a version check at the
+  bottom. Appearance has light, dark, or match-the-device themes.
 - Progress, streak and points are saved on the device.
 
 ## Files

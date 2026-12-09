@@ -10,6 +10,12 @@
   <meta name="apple-mobile-web-app-title" content="Masri">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <script>
+    try {
+      const t = (JSON.parse(localStorage.getItem('masri-v1') || '{}').settings || {}).theme || 'auto';
+      document.documentElement.dataset.theme = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="styles.css">
   <style>
     /* Shown at once while the app loads (styles.css may not be in yet). */
@@ -48,7 +54,7 @@
 
   <nav class="tabbar">
     <a href="#/" data-tab="learn"><span>📚</span>Learn</a>
-    <a href="#/review" data-tab="review"><span>🃏</span>Review</a>
+    <a href="#/practice" data-tab="practice"><span>🎯</span>Quiz</a>
     <a href="#/talk" data-tab="talk"><span>🗣️</span>Talk</a>
     <a href="#/settings" data-tab="settings"><span>⚙️</span>Settings</a>
   </nav>
