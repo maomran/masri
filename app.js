@@ -1312,7 +1312,7 @@ function renderSettings(sub) {
           ? "Recorded voices: each character's own Gemini voice in Cairo Arabic where it's ready, Microsoft's Egyptian voices (Shakir, Salma) for the rest."
           : 'Uses a voice installed on this device. Few devices have an Egyptian one.'}</p>
         <p class="muted" id="recInfo">Recorded clips: checking…</p>
-        <div class="row"><button class="btn small" id="testShakir">🔊 Test a man's voice</button><button class="btn small" id="testSalma">🔊 Test a woman's voice</button></div>
+        <div class="row"><button class="btn small" id="testShakir">🔊 Test a man (3am Sayed)</button><button class="btn small" id="testSalma">🔊 Test a woman (Nour)</button></div>
         <p class="muted" id="playedWith"></p>
       </div>
       <div class="card form">
@@ -1386,9 +1386,11 @@ function renderSettings(sub) {
         ? `Recorded clips: ✓ ${gemini} Gemini character voices · ${microsoft} Microsoft`
         : 'Recorded clips: not loaded (offline?). The device voice is used until then.';
     });
-    for (const [id, who] of [['testShakir', 'karim'], ['testSalma', 'salma']]) {
+    // Lines that already have Gemini clips, so the test shows which voice really plays.
+    const tests = { testShakir: ['sayed', 'اتفضل، على فين؟'], testSalma: ['nour', 'أهلاً! أنا نور. إنت جديد هنا؟'] };
+    for (const [id, [who, line]] of Object.entries(tests)) {
       on(id, 'click', (e) => {
-        speak('أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟', who, e.currentTarget).then(() => {
+        speak(line, who, e.currentTarget).then(() => {
           document.getElementById('playedWith').textContent = `Played with: ${lastVoice()}`;
         });
       });
