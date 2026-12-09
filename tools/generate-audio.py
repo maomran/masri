@@ -257,6 +257,32 @@ def gemini_pcm(item, key):
     raise RuntimeError("gave up after retries")
 
 
+def drop_noise_burst(pcm, rate):
+    """Gemini often ends a clip with ~170 ms of loud hiss after the speech: a jump
+    from quiet straight to very loud, noisy sound that lasts to the end. Cut it."""
+    import array
+    a = array.array("h", pcm)
+    w = rate // 100  # 10 ms
+    n = len(a) // w
+    if n < 20:
+        return pcm
+    rms = [(sum(x * x for x in a[i * w:(i + 1) * w]) / w) ** 0.5 for i in range(n)]
+    zcr = [sum((a[j] >= 0) != (a[j + 1] >= 0) for j in range(i * w, (i + 1) * w - 1)) / w for i in range(n)]
+    for k in range(max(1, n - 30), n - 4):
+        if rms[k - 1] < 1500 and rms[k] > 8000 and max(rms[k:]) > 14000 and sum(zcr[k:]) / (n - k) > 0.2:
+            return a[:k * w].tobytes()
+    return pcm
+
+
+def fade_out(pcm, rate, secs=0.04):
+    import array
+    a = array.array("h", pcm)
+    m = min(len(a), int(rate * secs))
+    for i in range(m):
+        a[len(a) - m + i] = int(a[len(a) - m + i] * (m - i) / m)
+    return a.tobytes()
+
+
 def trim(pcm, rate):
     """Cuts the silence at both ends (16-bit mono PCM)."""
     import array
@@ -286,7 +312,7 @@ def gemini_record(item, key, deadline, failed, done):
             return
         try:
             pcm, rate = gemini_pcm(item, key)
-            pcm = trim(pcm, rate)
+            pcm = fade_out(trim(drop_noise_burst(pcm, rate), rate), rate)
             secs = len(pcm) / 2 / rate
             if secs < 0.3 or secs > max_secs(item["text"]):
                 raise RuntimeError(f"odd length {secs:.1f}s")
