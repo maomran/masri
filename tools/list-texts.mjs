@@ -33,6 +33,9 @@ const add = (text, who, tr, gemini = false) => {
   if (!out.has(`${gem}/${key}`)) out.set(`${gem}/${key}`, { key, voice: gem, engine: 'gemini', text: t, say, order: order++ });
 };
 
+// Settings test phrase first (Ustaz Karim and Salma), so the voice test works early.
+for (const who of ['karim', 'salma']) add('أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟', who, 'Ahlan wa sahlan, izzayyak? 3aamil eih innaharda?', true);
+
 // Talk conversations, each walked from its start so the first lines come first.
 for (const c of CONVERSATIONS) {
   const seen = new Set();
@@ -50,8 +53,6 @@ for (const c of CONVERSATIONS) {
   }
 }
 
-// Settings test phrase, read by Ustaz Karim and by Salma.
-for (const who of ['karim', 'salma']) add('أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟', who, 'Ahlan wa sahlan, izzayyak? 3aamil eih innaharda?', true);
 
 for (const l of LESSONS) {
   for (const w of l.words) add(speakable(w[0]), 'karim', w[1], true);
