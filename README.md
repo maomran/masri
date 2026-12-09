@@ -11,7 +11,8 @@ No build step for the web: plain HTML, CSS and JavaScript modules.
   Each lesson opens on its vocabulary as flashcards: hear the word, flip for the meaning, then *I know it* or
   *Still learning*. Each lesson also has an illustrated conversation (watch it, or play one part), a quiz and short tips.
 - **Quiz**: every Talk conversation is also a quiz. A character says their line and you pick the right reply (or
-  say it out loud), say what they meant, build your reply from word tiles, or pick the reply you heard. A *Mixed quiz*
+  say it out loud: where speech recognition isn't available, as in an iPhone home-screen app, you record yourself and
+  compare with the native voice), say what they meant, build your reply from word tiles, or pick the reply you heard. A *Mixed quiz*
   draws lines from all of them. Word flashcards (spaced review, Leitner boxes) are linked at the bottom of the Quiz tab.
 - **Talk**: 16 branching conversations, from ordering at an ahwa, taking a taxi, checking into a hotel and eating
   koshari to haggling for a camel at the pyramids, dinner with a friend's family, getting a repair done, a job interview

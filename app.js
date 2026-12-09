@@ -555,6 +555,38 @@ function renderTalk(id) {
 // Plays a conversation like an interactive video: the camera moves to whoever
 // is speaking, subtitles appear word by word, and the film pauses on your turn.
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+// iPhone home-screen apps can't use speech recognition (Safari tabs can), but
+// they can record. Where recognition is refused, the learner records themself
+// and compares with the native voice instead.
+const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+const canRecognize = () => !!SpeechRec && navigator.standalone !== true && sessionStorage.getItem('masri-norec') !== '1';
+function recognitionFailed(err) {
+  if (['service-not-allowed', 'not-allowed', 'audio-capture'].includes(err)) sessionStorage.setItem('masri-norec', '1');
+}
+// Records the microphone until stop() is called or maxMs passes.
+async function recordVoice(maxMs = 7000) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t));
+  const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  const chunks = [];
+  mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  const done = new Promise((ok) => {
+    mr.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      ok(new Blob(chunks, { type: mr.mimeType || type || 'audio/mp4' }));
+    };
+  });
+  mr.start();
+  const timer = setTimeout(() => { if (mr.state === 'recording') mr.stop(); }, maxMs);
+  return { stop: () => { clearTimeout(timer); if (mr.state === 'recording') mr.stop(); }, done };
+}
+function playRecording(blob) {
+  stopAudio();
+  const url = URL.createObjectURL(blob);
+  const a = new Audio(url);
+  a.onended = () => URL.revokeObjectURL(url);
+  a.play().catch(() => toast("Couldn't play your recording."));
+}
 
 // Arabic words, without vowel marks or punctuation, for matching what was said.
 function arWords(s) {
@@ -722,7 +754,7 @@ function playTalk(id) {
         ${state.settings.showScript ? `<span class="ar small" dir="rtl" lang="ar">${esc(ar)}</span>` : ''}
         ${t.showEn ? `<span class="en small">${esc(en)}</span>` : ''}
       </button>`;
-    }).join('') + (SpeechRec ? '<button class="btn vp-mic" id="vpMic">🎤 Say it out loud</button>' : '');
+    }).join('') + (canRecognize() ? '<button class="btn vp-mic" id="vpMic">🎤 Say it out loud</button>' : '');
     const pick = (k) => {
       const r = replies[k];
       const b = $opts.querySelector(`.opt[data-k="${k}"]`);
@@ -766,7 +798,11 @@ function playTalk(id) {
       if (best.s >= 0.5) pick(best.k);
       else toast(`Heard "${heard[0]}" — try again, or tap your answer.`, 3500);
     };
-    rec.onerror = (e) => toast(e.error === 'not-allowed' ? 'Microphone access was refused.' : 'Didn\'t catch that — try again or tap your answer.', 3000);
+    rec.onerror = (e) => {
+      recognitionFailed(e.error);
+      if (!canRecognize()) btn.remove();
+      toast(canRecognize() ? 'Didn\'t catch that — try again or tap your answer.' : 'Speech recognition isn\'t available here. Tap your answer instead.', 3500);
+    };
     rec.onend = () => { btn.textContent = '🎤 Say it out loud'; btn.classList.remove('live'); };
     rec.start();
   }
@@ -957,7 +993,7 @@ function playPractice(id) {
     }
     const opts = q.opts ? `<div class="opts">${q.opts.map((o, j) => `<button class="opt" data-j="${j}">${
       q.type === 'meaning' ? `<span class="en">${esc(o[2])}</span>` : line(o, 'small')}</button>`).join('')}</div>` : '';
-    const mic = q.type === 'reply' && SpeechRec ? '<button class="btn small vp-mic" id="pqMic">🎤 Or say it</button>' : '';
+    const mic = q.type === 'reply' && (canRecognize() || canRecord) ? '<button class="btn small vp-mic" id="pqMic">🎤 Or say it</button><div id="sayPanel"></div>' : '';
     $view.innerHTML = `
       <div class="pq-head"><a class="icon-button" href="#/practice" aria-label="Back to Quiz">‹</a><b>${title}</b><span class="muted">${at + 1}/${qs.length}</span></div>
       <div class="progress"><div style="width:${(at / qs.length) * 100}%"></div></div>
@@ -978,6 +1014,46 @@ function playPractice(id) {
       document.getElementById('nextQ').addEventListener('click', () => { at++; show(); });
       document.getElementById('nextQ').focus({ preventScroll: true });
       document.getElementById('pqMic')?.remove();
+      document.getElementById('sayPanel')?.remove();
+    };
+    const markRight = () => {
+      $view.querySelectorAll('.opt').forEach((x) => {
+        x.disabled = true;
+        if (q.opts[Number(x.dataset.j)] === q.answer) x.classList.add('right');
+      });
+      done(true);
+    };
+
+    // Record yourself, then compare with the native voice and mark it.
+    let recording = null;
+    const recordAndCompare = async (btn) => {
+      const panel = document.getElementById('sayPanel');
+      if (recording) { recording.stop(); return; }
+      try {
+        recording = await recordVoice();
+      } catch {
+        toast('Allow the microphone to record yourself: iPhone Settings → Safari → Microphone.', 4500);
+        return;
+      }
+      btn.classList.add('live');
+      btn.textContent = '⏹ Stop recording';
+      panel.innerHTML = '<p class="muted">Say your reply…</p>';
+      const blob = await recording.done;
+      recording = null;
+      btn.classList.remove('live');
+      btn.textContent = '🎤 Record again';
+      panel.innerHTML = `
+        <p class="q-label">Compare, then mark it:</p>
+        <div class="row say-compare">
+          <button class="btn small" id="playMine">▶ Your voice</button>
+          <button class="btn small" id="playNative">▶ Native</button>
+        </div>
+        <div class="row say-compare"><button class="btn primary" id="saidIt">✓ I said it right</button></div>
+        <p class="muted small">Answer: <b>${esc(q.answer[1])}</b></p>`;
+      document.getElementById('playMine').addEventListener('click', () => playRecording(blob));
+      document.getElementById('playNative').addEventListener('click', () => speak(q.answer[0], youVoice(g)));
+      document.getElementById('saidIt').addEventListener('click', markRight);
+      playRecording(blob);
     };
 
     $view.querySelectorAll('.opt').forEach((b) => b.addEventListener('click', () => {
@@ -1012,6 +1088,7 @@ function playPractice(id) {
 
     document.getElementById('pqMic')?.addEventListener('click', (e) => {
       const btn = e.currentTarget;
+      if (!canRecognize()) return recordAndCompare(btn);
       const rec = new SpeechRec();
       rec.lang = 'ar-EG';
       rec.maxAlternatives = 5;
@@ -1020,18 +1097,15 @@ function playPractice(id) {
       rec.onresult = (ev) => {
         const heard = [...ev.results[0]].map((a) => a.transcript);
         const best = Math.max(...heard.map((h) => matchScore(h, q.answer[0])));
-        if (best >= 0.6) {
-          $view.querySelectorAll('.opt').forEach((x) => {
-            x.disabled = true;
-            if (q.opts[Number(x.dataset.j)] === q.answer) x.classList.add('right');
-          });
-          done(true);
-        } else {
-          toast(`Heard: “${heard[0]}”. Try again, or tap an answer.`, 3500);
-        }
+        if (best >= 0.6) markRight();
+        else toast(`Heard: “${heard[0]}”. Try again, or tap an answer.`, 3500);
       };
       rec.onend = () => { btn.classList.remove('live'); btn.textContent = '🎤 Or say it'; };
-      rec.onerror = () => toast('The microphone is not available here. Tap an answer instead.');
+      rec.onerror = (ev) => {
+        recognitionFailed(ev.error);
+        if (!canRecognize() && canRecord) toast('Speech recognition isn\'t available here. Tap 🎤 again to record yourself and compare.', 4000);
+        else toast('Didn\'t catch that. Try again, or tap an answer.');
+      };
       rec.start();
     });
   };

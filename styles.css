@@ -615,3 +615,6 @@ button.total-pill { font: inherit; font-size: .85rem; cursor: pointer; }
 
 /* Light mode: the page fades from the map's top sand to its bottom sand */
 :root:not([data-theme=dark]) body { background: linear-gradient(#f3e6c8, #ead39f) fixed; background-color: #f1e2bf; }
+#sayPanel:empty { display: none; }
+#sayPanel { margin-top: 10px; text-align: center; }
+.say-compare { justify-content: center; gap: 8px; margin: 6px 0; }
