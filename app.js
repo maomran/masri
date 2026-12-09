@@ -564,8 +564,21 @@ function recognitionFailed(err) {
   if (['service-not-allowed', 'not-allowed', 'audio-capture'].includes(err)) sessionStorage.setItem('masri-norec', '1');
 }
 // Records the microphone until stop() is called or maxMs passes.
+// The app plays in 'playback' mode (so sound works with the silent switch on),
+// which also blocks the microphone: switch to 'play-and-record' while recording.
+function audioSessionType(type) {
+  try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* not supported */ }
+}
 async function recordVoice(maxMs = 7000) {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  stopAudio();
+  audioSessionType('play-and-record');
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    audioSessionType('playback');
+    throw err;
+  }
   const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t));
   const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
   const chunks = [];
@@ -573,6 +586,7 @@ async function recordVoice(maxMs = 7000) {
   const done = new Promise((ok) => {
     mr.onstop = () => {
       stream.getTracks().forEach((t) => t.stop());
+      audioSessionType('playback');
       ok(new Blob(chunks, { type: mr.mimeType || type || 'audio/mp4' }));
     };
   });
@@ -1031,8 +1045,10 @@ function playPractice(id) {
       if (recording) { recording.stop(); return; }
       try {
         recording = await recordVoice();
-      } catch {
-        toast('Allow the microphone to record yourself: iPhone Settings → Safari → Microphone.', 4500);
+      } catch (err) {
+        toast(err?.name === 'NotAllowedError'
+          ? `The microphone was refused (${err.message || err.name}). Check iPhone Settings → Safari → Microphone, then close and reopen Masri.`
+          : `Couldn't start the microphone: ${err?.name || ''} ${err?.message || err}`, 6000);
         return;
       }
       btn.classList.add('live');
