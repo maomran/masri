@@ -169,11 +169,11 @@
  },
  "lyria-3-clip-preview": {
   "at": 1796837419,
-  "speaks": true
+  "speaks": false
  },
  "lyria-3-pro-preview": {
   "at": 1796837460,
-  "speaks": true
+  "speaks": false
  },
  "lyria-3.5": {
   "at": 1796837474,

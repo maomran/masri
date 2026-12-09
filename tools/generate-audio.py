@@ -186,7 +186,9 @@ def list_models(key):
         probe = json.loads(PROBE_FILE.read_text()) if PROBE_FILE.exists() else {}
         week = 7 * 86400
         for n in usable:
-            if "tts" in n:
+            # Music (Lyria), image, video and agent models return audio or fail but can't read
+            # a line aloud: never use them, whatever a test said.
+            if "tts" in n or re.search(r"lyria|music|image|banana|genie|veo|imagen|antigravity|research|robotics|computer-use|embed", n, re.I):
                 continue
             seen = probe.get(n)
             if not seen or time.time() - seen["at"] > week:
