@@ -28,7 +28,7 @@ const add = (text, who, tr, gemini = false) => {
   const say = pronounce(t, tr);
   const edge = CAST[who]?.g === 'f' ? 'salma' : 'shakir';
   out.set(`${edge}/${key}`, { key, voice: edge, engine: 'edge', text: t, say });
-  if (!gemini) return;
+  if (!gemini || t.length < 2) return; // single letters stay with Microsoft's voice
   const gem = (CAST[who]?.voice || 'Charon').toLowerCase();
   if (!out.has(`${gem}/${key}`)) out.set(`${gem}/${key}`, { key, voice: gem, engine: 'gemini', text: t, say, order: order++ });
 };
@@ -54,7 +54,7 @@ for (const c of CONVERSATIONS) {
 for (const who of ['karim', 'salma']) add('أهلاً وسهلاً، إزيك؟ عامل إيه النهارده؟', who, 'Ahlan wa sahlan, izzayyak? 3aamil eih innaharda?', true);
 
 for (const l of LESSONS) {
-  for (const w of l.words) add(speakable(w[0]), 'karim', w[1]);
+  for (const w of l.words) add(speakable(w[0]), 'karim', w[1], true);
   const st = LESSON_STAGE[l.id] || { A: 'ahmed', B: 'nour' };
   for (const [who, ar, tr] of l.dialogue || []) add(ar, st[who], tr, true);
 }

@@ -37,12 +37,13 @@ No build step for the web: plain HTML, CSS and JavaScript modules.
   edge-tts uses the voice service behind Microsoft Edge's Read Aloud, which is free but not an official API.
 - **Gemini voices for the characters**: with a `GEMINI_API_KEY` repository secret (Settings → Secrets and variables →
   Actions; billing on), the Action also records every line the conversation characters say (Talk and the lesson
-  dialogues, about 670 clips) in each character's own Gemini voice, in Cairo Arabic, and the app plays those first.
+  dialogues) in each character's own Gemini voice, and every vocabulary word in Ustaz Karim's voice (about 1,160
+  clips), in Cairo Arabic, and the app plays those first.
   The key is used only by the Action, never by the app. Each TTS model allows about 100 clips a day, so a run moves
   down a chain of models (`gemini-3.8-flash-tts` → `gemini-2.5-flash-preview-tts` → `gemini-3.8-flash-lite-tts`) and
   the run every 6 hours carries on where it stopped. Spending is totalled in `audio/gemini-usage.json` and the run stops
   at US$3.60 (about C$5) by default. *Run workflow* also takes a clip limit, a redo (`all` or a voice such as
-  `charon`), a model list and a budget. Vocabulary words keep Microsoft's Shakir voice.
+  `charon`), a model list and a budget. Conversations are made first, then the words; until a clip is made, Microsoft's voice plays.
 - `ios/`, `capacitor.config.json`, `tools/build-www.mjs`: the iPhone app (below)
 
 ## Run locally
