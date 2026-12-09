@@ -66,6 +66,12 @@ export async function recordedCount() {
   await loadManifest();
   return manifestCount;
 }
+// How many clips of each kind: { microsoft, gemini }.
+export async function recordedKinds() {
+  const m = await loadManifest();
+  const n = (names) => Object.entries(m).filter(([v]) => names(v)).reduce((t, [, x]) => t + x.size, 0);
+  return { microsoft: n((v) => v === 'shakir' || v === 'salma'), gemini: n((v) => v !== 'shakir' && v !== 'salma') };
+}
 
 // The clip for this text: the character's own Gemini voice if it has been
 // recorded, else Microsoft's Egyptian voice of the same gender, else the other.

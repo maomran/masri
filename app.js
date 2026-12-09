@@ -2,7 +2,7 @@ import { UNITS, LESSONS } from './lessons.js';
 import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
 import { CONVERSATIONS, forGender } from './conversations.js';
 import { mapHTML } from './map.js';
-import { configureAudio, say, stopAudio, preload, recordedCount, lastVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice } from './audio.js';
+import { configureAudio, say, stopAudio, preload, recordedCount, recordedKinds, lastVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice } from './audio.js';
 
 // ---------- Storage ----------
 const STORE_KEY = 'masri-v1';
@@ -1058,9 +1058,11 @@ function renderSettings() {
       <p class="muted"><b>2</b> = ء / ق (glottal stop) · <b>3</b> = ع · <b>7</b> = ح · <b>kh</b> = خ · <b>gh</b> = غ · <b>sh</b> = ش · doubled vowels (aa, ee, oo) are long. Capital S, T, D mark the "heavy" letters ص ط ض.</p>
     </div>`;
 
-  recordedCount().then((n) => {
+  recordedKinds().then(({ microsoft, gemini }) => {
     const el = document.getElementById('recInfo');
-    if (el) el.textContent = n ? `Recorded Egyptian clips: ✓ ${n} ready` : 'Recorded Egyptian clips: not loaded (offline?). The device voice is used until then.';
+    if (el) el.textContent = microsoft + gemini
+      ? `Recorded clips: ✓ ${gemini} Gemini character voices · ${microsoft} Microsoft`
+      : 'Recorded Egyptian clips: not loaded (offline?). The device voice is used until then.';
   });
   for (const [id, who] of [['testShakir', 'karim'], ['testSalma', 'salma']]) {
     document.getElementById(id).addEventListener('click', (e) => {
