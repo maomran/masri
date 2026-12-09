@@ -63,7 +63,11 @@ def max_secs(text):
 
 
 def uses_style_line(model):
-    return model.startswith("gemini-2")
+    # Chat models (not *-tts) need to be told to read the line, not answer it.
+    return model.startswith("gemini-2") or "tts" not in model
+
+
+MODELS_FILE = ROOT / "gemini-models.json"  # which model made each clip, for redoing one model's clips
 
 def clean_stale(items):
     """Deletes clips no longer listed, and all clips of an engine whose settings changed."""
@@ -129,6 +133,7 @@ class StopRecording(Exception):
 stop = threading.Event()
 lock = threading.Lock()
 model_now = [0]  # index into GEMINI_MODELS
+made_by = json.loads(MODELS_FILE.read_text()) if MODELS_FILE.exists() else {}
 usage = json.loads(USAGE_FILE.read_text()) if USAGE_FILE.exists() else {"tokens_in": 0, "tokens_out": 0, "usd": 0.0, "clips": 0}
 
 
@@ -171,13 +176,43 @@ def list_models(key):
                                      headers={"x-goog-api-key": key})
         with urllib.request.urlopen(req, timeout=30) as r:
             models = json.load(r).get("models", [])
-        names = [m["name"].split("/")[-1] for m in models
-                 if "tts" in m["name"] and "generateContent" in m.get("supportedGenerationMethods", ["generateContent"])]
+        usable = [m["name"].split("/")[-1] for m in models
+                  if "generateContent" in m.get("supportedGenerationMethods", ["generateContent"])]
+        names = [n for n in usable if "tts" in n]
         print("TTS models this key can use:", ", ".join(names) or "none", file=sys.stderr)
+        # General multimodal models that may also speak (each has its own daily limit).
+        maybe = [n for n in usable if "omni" in n.lower() and "tts" not in n and "live" not in n.lower()]
+        for n in maybe:
+            if can_speak(n, key):
+                print(f"{n} can speak too: added to the chain", file=sys.stderr)
+                names.append(n)
+            else:
+                print(f"{n} can't make speech: skipped", file=sys.stderr)
         return names
     except Exception as err:
         print(f"Could not list models: {err}", file=sys.stderr)
         return []
+
+
+def can_speak(model, key):
+    """One short test request: does this model return speech in a prebuilt voice?"""
+    body = json.dumps({
+        "contents": [{"parts": [{"text": "أهلاً وسهلاً"}]}],
+        "generationConfig": {"responseModalities": ["AUDIO"],
+                             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": "Charon"}}}},
+    }).encode()
+    req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                                 data=body, headers={"content-type": "application/json", "x-goog-api-key": key})
+    try:
+        pace()
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = json.load(r)
+        add_usage(data.get("usageMetadata", {}))
+        parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        return any(p.get("inlineData", {}).get("mimeType", "").startswith("audio") for p in parts)
+    except Exception as err:
+        print(f"  {model}: {str(err)[:120]}", file=sys.stderr)
+        return False
 
 
 def add_more_models(key):
@@ -253,6 +288,7 @@ def gemini_pcm(item, key):
         if not part:
             raise RuntimeError(f"no audio in reply from {model}")
         m = re.search(r"rate=(\d+)", part["inlineData"].get("mimeType", ""))
+        item["_model"] = model
         return base64.b64decode(part["inlineData"]["data"]), int(m.group(1)) if m else 24000
     raise RuntimeError("gave up after retries")
 
@@ -321,6 +357,8 @@ def gemini_record(item, key, deadline, failed, done):
             tmp.replace(path)
             with lock:
                 done.append(item)
+                made_by[f"{item['voice']}/{item['key']}"] = item.get("_model", "")
+                MODELS_FILE.write_text(json.dumps(made_by, separators=(",", ":"), sort_keys=True), encoding="utf-8")
                 if len(done) % 25 == 0:
                     print(f"  {len(done)} Gemini clips so far (US${usage['usd']} spent in total)")
             return
@@ -363,9 +401,9 @@ def main():
 
     redo = os.environ.get("GEMINI_REDO", "").strip().lower()
     gem_items = [i for i in items if i["engine"] == "gemini"]
-    for i in gem_items:  # GEMINI_REDO=all, or a voice name such as charon
+    for i in gem_items:  # GEMINI_REDO=all, a voice such as charon, or a model such as gemini-omni-1.2-flash
         f = ROOT / i["voice"] / f"{i['key']}.mp3"
-        if redo and redo in ("all", i["voice"]) and f.exists():
+        if redo and redo in ("all", i["voice"], made_by.get(f"{i['voice']}/{i['key']}", "").lower()) and f.exists():
             f.unlink()
     drop_long_clips(gem_items)
 

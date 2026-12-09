@@ -16,7 +16,7 @@ on:
         description: Most Gemini clips to make this run (0 = no limit)
         default: '0'
       redo:
-        description: Remake Gemini clips (all, or one voice such as charon); blank = only missing ones
+        description: Remake Gemini clips (all, a voice such as charon, or a model such as gemini-omni-1.2-flash); blank = only missing ones
         default: ''
       models:
         description: Gemini TTS models to try in order (blank = default chain)
