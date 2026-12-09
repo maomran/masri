@@ -21,7 +21,7 @@ No build step for the web: plain HTML, CSS and JavaScript modules.
 - **Egyptian voices**: every word and line is recorded ahead of time with Microsoft's Egyptian neural voices,
   Shakir (men) and Salma (women), so it plays instantly, for free, with no key. The device's Arabic voice is only a
   last resort.
-- **Settings** is a grid of pages (You, Voices, Appearance, Progress, Reading Franco) with a version check at the
+- **Settings** is a grid of pages (You, Appearance, Progress, Reading Franco) with a version check at the
   bottom. Appearance has light, dark, or match-the-device themes.
 - Progress, streak and points are saved on the device.
 

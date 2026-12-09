@@ -2,7 +2,7 @@ import { UNITS, LESSONS } from './lessons.js';
 import { CAST, avatar, sceneSVG, LESSON_STAGE } from './scenes.js';
 import { CONVERSATIONS, forGender } from './conversations.js';
 import { mapHTML } from './map.js';
-import { configureAudio, say, stopAudio, preload, recordedCount, recordedKinds, lastVoice, deviceVoices, chosenDeviceVoice, isEgyptianVoice } from './audio.js';
+import { configureAudio, say, stopAudio, preload, recordedKinds } from './audio.js';
 
 // ---------- Storage ----------
 const STORE_KEY = 'masri-v1';
@@ -24,6 +24,9 @@ function load() {
     const settings = { ...defaults.settings, ...(s?.settings || {}) };
     // Keys and options of the old AI tutor are no longer used.
     for (const k of ['provider', 'geminiKey', 'geminiModel', 'apiKey', 'level']) delete settings[k];
+    // The voice options were removed from Settings: always use the recordings.
+    settings.voiceSource = 'auto';
+    settings.deviceVoice = '';
     return { ...defaults, ...s, settings };
   } catch {
     return structuredClone(defaults);
@@ -1252,7 +1255,6 @@ function renderReview() {
 // A grid of tiles, each opening its own page, with the version at the bottom.
 const SETTINGS_PAGES = [
   { id: 'you', e: '👤', t: 'You', ar: 'إنت', c: '#16697a' },
-  { id: 'voice', e: '🔊', t: 'Voices', ar: 'الأصوات', c: '#b5651d' },
   { id: 'look', e: '🌓', t: 'Appearance', ar: 'الشكل', c: '#5e4a72' },
   { id: 'progress', e: '⭐', t: 'Progress', ar: 'التقدم', c: '#c08a1e' },
   { id: 'franco', e: '🔤', t: 'Reading Franco', ar: 'الفرانكو', c: '#2f8f5b' },
@@ -1270,8 +1272,13 @@ function renderSettings(sub) {
       </div>
       <div class="ver-box">
         <p id="verInfo">${onWeb ? 'Checking…' : 'Built into this iPhone app.'}</p>
+        <p><small id="recInfo"></small></p>
         ${onWeb ? '<button class="btn ghost" id="checkUpdate">🔄 Check for updates</button>' : ''}
       </div>`;
+    recordedKinds().then(({ microsoft, gemini }) => {
+      const el = document.getElementById('recInfo');
+      if (el) el.textContent = microsoft + gemini ? `🔊 ${gemini} Gemini character voices · ${microsoft} Microsoft clips ready` : '🔊 Voice clips not loaded (offline?)';
+    });
     const showVersion = () => {
       const el = document.getElementById('verInfo');
       if (el && onWeb) el.textContent = siteDate ? `Version from ${siteDate.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : 'Version date unknown (offline?)';
@@ -1300,30 +1307,6 @@ function renderSettings(sub) {
           <button class="seg ${s.gender === 'f' ? 'active' : ''}" data-gp="f">👩 A woman</button>
         </div>
         <p class="muted">Egyptian Arabic changes some words for who's speaking and who you talk to: <i>3aayiz / 3ayza</i>, <i>inta / inti</i>. Your lines in Talk and Quiz match this.</p>
-      </div>`,
-    voice: () => `
-      <div class="card form">
-        <label>Voice</label>
-        <div class="provider-pick" id="voicePick">
-          <button class="seg ${s.voiceSource !== 'device' ? 'active' : ''}" data-v="auto">🇪🇬 Egyptian voices</button>
-          <button class="seg ${s.voiceSource === 'device' ? 'active' : ''}" data-v="device">📱 Device voice</button>
-        </div>
-        <p class="muted">${s.voiceSource !== 'device'
-          ? "Recorded voices: each character's own Gemini voice in Cairo Arabic where it's ready, Microsoft's Egyptian voices (Shakir, Salma) for the rest."
-          : 'Uses a voice installed on this device. Few devices have an Egyptian one.'}</p>
-        <p class="muted" id="recInfo">Recorded clips: checking…</p>
-        <div class="row"><button class="btn small" id="testShakir">🔊 Test a man (3am Sayed)</button><button class="btn small" id="testSalma">🔊 Test a woman (Nour)</button></div>
-        <p class="muted" id="playedWith"></p>
-      </div>
-      <div class="card form">
-        <label for="deviceVoice">Device voice</label>
-        <select id="deviceVoice">
-          <option value="">Automatic (best available)</option>
-          ${deviceVoices().map((v) => `<option value="${esc(v.voiceURI)}" ${v.voiceURI === s.deviceVoice ? 'selected' : ''}>${isEgyptianVoice(v) ? '🇪🇬 ' : ''}${esc(v.name)} (${esc(v.lang)})</option>`).join('')}
-        </select>
-        <p class="muted">Now: ${chosenDeviceVoice() ? esc(`${chosenDeviceVoice().name} (${chosenDeviceVoice().lang})`) : 'none found'}. Used only when a line has no recording.</p>
-        <label for="rate">Device voice speed <small id="rateVal">${s.rate}×</small></label>
-        <input type="range" id="rate" min="0.5" max="1.2" step="0.05" value="${s.rate}">
       </div>`,
     look: () => `
       <div class="card form">
@@ -1369,33 +1352,14 @@ function renderSettings(sub) {
 
   const on = (id, ev, fn) => document.getElementById(id)?.addEventListener(ev, fn);
   $view.querySelectorAll('#genderPick .seg').forEach((b) => b.addEventListener('click', () => { s.gender = b.dataset.gp; save(); renderSettings(sub); }));
-  $view.querySelectorAll('#voicePick .seg').forEach((b) => b.addEventListener('click', () => { s.voiceSource = b.dataset.v; save(); renderSettings(sub); }));
   $view.querySelectorAll('#themePick .seg').forEach((b) => b.addEventListener('click', () => { s.theme = b.dataset.t; save(); applyTheme(); renderSettings(sub); }));
-  on('deviceVoice', 'change', (e) => { s.deviceVoice = e.target.value; save(); renderSettings(sub); });
   on('showScript', 'change', (e) => { s.showScript = e.target.checked; save(); });
-  on('rate', 'input', (e) => { s.rate = Number(e.target.value); document.getElementById('rateVal').textContent = `${e.target.value}×`; save(); });
   on('reset', 'click', () => {
     if (!confirm('Reset all lessons, flashcards, quizzes and points? Your settings are kept.')) return;
     state = { ...structuredClone(defaults), settings: state.settings };
     save(); toast('Progress reset'); renderSettings(sub);
   });
-  if (page.id === 'voice') {
-    recordedKinds().then(({ microsoft, gemini }) => {
-      const el = document.getElementById('recInfo');
-      if (el) el.textContent = microsoft + gemini
-        ? `Recorded clips: ✓ ${gemini} Gemini character voices · ${microsoft} Microsoft`
-        : 'Recorded clips: not loaded (offline?). The device voice is used until then.';
-    });
-    // Lines that already have Gemini clips, so the test shows which voice really plays.
-    const tests = { testShakir: ['sayed', 'اتفضل، على فين؟'], testSalma: ['nour', 'أهلاً! أنا نور. إنت جديد هنا؟'] };
-    for (const [id, [who, line]] of Object.entries(tests)) {
-      on(id, 'click', (e) => {
-        speak(line, who, e.currentTarget).then(() => {
-          document.getElementById('playedWith').textContent = `Played with: ${lastVoice()}`;
-        });
-      });
-    }
-  }
+
 }
 
 // Light, dark, or whatever the device uses.
