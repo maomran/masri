@@ -1,0 +1,186 @@
+{
+ "antigravity-preview-05-2026": {
+  "at": 1796837476,
+  "speaks": false
+ },
+ "antigravity-preview-09-2026": {
+  "at": 1796837476,
+  "speaks": false
+ },
+ "antigravity-preview-latest": {
+  "at": 1796837476,
+  "speaks": false
+ },
+ "deep-research-max-preview-04-2026": {
+  "at": 1796837476,
+  "speaks": false
+ },
+ "deep-research-preview-04-2026": {
+  "at": 1796837477,
+  "speaks": false
+ },
+ "gemini-2.5-computer-use-preview-10-2025": {
+  "at": 1796837476,
+  "speaks": false
+ },
+ "gemini-2.5-flash": {
+  "at": 1796837353,
+  "speaks": false
+ },
+ "gemini-2.5-flash-image": {
+  "at": 1796837353,
+  "speaks": false
+ },
+ "gemini-2.5-flash-lite": {
+  "at": 1796837353,
+  "speaks": false
+ },
+ "gemini-2.5-pro": {
+  "at": 1796837353,
+  "speaks": false
+ },
+ "gemini-3-flash-preview": {
+  "at": 1796837355,
+  "speaks": false
+ },
+ "gemini-3-pro-image": {
+  "at": 1796837367,
+  "speaks": false
+ },
+ "gemini-3-pro-image-preview": {
+  "at": 1796837367,
+  "speaks": false
+ },
+ "gemini-3.1-flash-image": {
+  "at": 1796837368,
+  "speaks": false
+ },
+ "gemini-3.1-flash-image-preview": {
+  "at": 1796837368,
+  "speaks": false
+ },
+ "gemini-3.1-flash-lite": {
+  "at": 1796837367,
+  "speaks": false
+ },
+ "gemini-3.1-flash-lite-image": {
+  "at": 1796837368,
+  "speaks": false
+ },
+ "gemini-3.1-flash-lite-preview": {
+  "at": 1796837366,
+  "speaks": false
+ },
+ "gemini-3.1-pro-preview": {
+  "at": 1796837361,
+  "speaks": false
+ },
+ "gemini-3.1-pro-preview-customtools": {
+  "at": 1796837365,
+  "speaks": false
+ },
+ "gemini-3.5-flash": {
+  "at": 1796837371,
+  "speaks": false
+ },
+ "gemini-3.5-flash-lite": {
+  "at": 1796837372,
+  "speaks": false
+ },
+ "gemini-3.5-transcribe": {
+  "at": 1796837372,
+  "speaks": false
+ },
+ "gemini-3.6-flash": {
+  "at": 1796837391,
+  "speaks": false
+ },
+ "gemini-3.7-flash": {
+  "at": 1796837394,
+  "speaks": false
+ },
+ "gemini-3.8-flash": {
+  "at": 1796837397,
+  "speaks": false
+ },
+ "gemini-4-argon": {
+  "at": 1796837397,
+  "speaks": false
+ },
+ "gemini-4-carbon": {
+  "at": 1796837401,
+  "speaks": false
+ },
+ "gemini-4-hydrogen": {
+  "at": 1796837402,
+  "speaks": false
+ },
+ "gemini-4-neon": {
+  "at": 1796837404,
+  "speaks": false
+ },
+ "gemini-flash-latest": {
+  "at": 1796837347,
+  "speaks": false
+ },
+ "gemini-flash-lite-latest": {
+  "at": 1796837348,
+  "speaks": false
+ },
+ "gemini-nano-banana-2.1": {
+  "at": 1796837368,
+  "speaks": false
+ },
+ "gemini-nano-banana-3": {
+  "at": 1796837368,
+  "speaks": false
+ },
+ "gemini-omni-1.1-flash": {
+  "at": 1796837372,
+  "speaks": false
+ },
+ "gemini-omni-1.2-flash": {
+  "at": 1796837372,
+  "speaks": false
+ },
+ "gemini-omni-flash-preview": {
+  "at": 1796837372,
+  "speaks": false
+ },
+ "gemini-pro-latest": {
+  "at": 1796837352,
+  "speaks": false
+ },
+ "gemini-robotics-er-2-preview": {
+  "at": 1796837475,
+  "speaks": false
+ },
+ "gemma-4-26b-a4b-it": {
+  "at": 1796837337,
+  "speaks": false
+ },
+ "gemma-4-31b-it": {
+  "at": 1796837344,
+  "speaks": false
+ },
+ "genie-4": {
+  "at": 1796837477,
+  "speaks": false
+ },
+ "lyria-3-clip-preview": {
+  "at": 1796837419,
+  "speaks": true
+ },
+ "lyria-3-pro-preview": {
+  "at": 1796837460,
+  "speaks": true
+ },
+ "lyria-3.5": {
+  "at": 1796837474,
+  "speaks": false
+ },
+ "nano-banana-pro-preview": {
+  "at": 1796837367,
+  "speaks": false
+ }
+}
