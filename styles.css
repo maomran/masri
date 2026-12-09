@@ -1,9 +1,10 @@
 :root {
-  --bg: #fbf6ec;
-  --card: #ffffff;
-  --ink: #1f2a30;
-  --muted: #6b7479;
-  --line: #ece3d2;
+  /* Light mode: the sand and parchment of the Learn map */
+  --bg: #f1e2bf;
+  --card: #fbf3df;
+  --ink: #2e2416;
+  --muted: #7a6748;
+  --line: #e0cb98;
   --teal: #0f4c5c;
   --teal-2: #16697a;
   --gold: #e9b949;
@@ -11,7 +12,7 @@
   --red: #c4453c;
   --green: #2f8f5b;
   --radius: 16px;
-  --shadow: 0 1px 2px rgba(31, 42, 48, .06), 0 4px 14px rgba(31, 42, 48, .06);
+  --shadow: 0 1px 2px rgba(80, 55, 20, .08), 0 4px 14px rgba(80, 55, 20, .08);
   --ar-font: "Noto Naskh Arabic", "Geeza Pro", "Arabic Typesetting", "Segoe UI", "Tahoma", serif;
   color-scheme: light;
 }
@@ -610,3 +611,6 @@ button.total-pill { font: inherit; font-size: .85rem; cursor: pointer; }
 :root[data-theme=dark] input, :root[data-theme=dark] select, :root[data-theme=dark] textarea { background: var(--card); color: var(--ink); border-color: var(--line); }
 :root[data-theme=dark] .map-plaque b { color: var(--ink); }
 :root[data-theme=dark] .map-plaque small { color: #e0b36a; }
+
+/* Light mode: the page fades from the map's top sand to its bottom sand */
+:root:not([data-theme=dark]) body { background: linear-gradient(#f3e6c8, #ead39f) fixed; background-color: #f1e2bf; }
