@@ -68,6 +68,7 @@ def uses_style_line(model):
 
 
 MODELS_FILE = ROOT / "gemini-models.json"  # which model made each clip, for redoing one model's clips
+PROBE_FILE = ROOT / "gemini-probe.json"  # which models can make speech, checked weekly
 
 def clean_stale(items):
     """Deletes clips no longer listed, and all clips of an engine whose settings changed."""
@@ -180,14 +181,26 @@ def list_models(key):
                   if "generateContent" in m.get("supportedGenerationMethods", ["generateContent"])]
         names = [n for n in usable if "tts" in n]
         print("TTS models this key can use:", ", ".join(names) or "none", file=sys.stderr)
-        # General multimodal models that may also speak (each has its own daily limit).
-        maybe = [n for n in usable if "omni" in n.lower() and "tts" not in n and "live" not in n.lower()]
-        for n in maybe:
-            if can_speak(n, key):
-                print(f"{n} can speak too: added to the chain", file=sys.stderr)
+        # Any other model may also speak (each has its own daily limit). Each is
+        # tested once with a short line; the answer is remembered for a week.
+        probe = json.loads(PROBE_FILE.read_text()) if PROBE_FILE.exists() else {}
+        week = 7 * 86400
+        for n in usable:
+            if "tts" in n:
+                continue
+            seen = probe.get(n)
+            if not seen or time.time() - seen["at"] > week:
+                speaks = can_speak(n, key)
+                if speaks is None:
+                    continue
+                seen = {"speaks": speaks, "at": int(time.time())}
+                probe[n] = seen
+                PROBE_FILE.write_text(json.dumps(probe, indent=1, sort_keys=True), encoding="utf-8")
+            if seen["speaks"]:
                 names.append(n)
-            else:
-                print(f"{n} can't make speech: skipped", file=sys.stderr)
+        speakers = [n for n in names if "tts" not in n]
+        print("Other models that can speak:", ", ".join(speakers) or "none",
+              f"(checked {len([n for n in usable if 'tts' not in n])} models)", file=sys.stderr)
         return names
     except Exception as err:
         print(f"Could not list models: {err}", file=sys.stderr)
@@ -204,15 +217,17 @@ def can_speak(model, key):
     req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                                  data=body, headers={"content-type": "application/json", "x-goog-api-key": key})
     try:
-        pace()
         with urllib.request.urlopen(req, timeout=60) as r:
             data = json.load(r)
         add_usage(data.get("usageMetadata", {}))
         parts = data.get("candidates", [{}])[0].get("content", {}).get("parts", [])
         return any(p.get("inlineData", {}).get("mimeType", "").startswith("audio") for p in parts)
-    except Exception as err:
-        print(f"  {model}: {str(err)[:120]}", file=sys.stderr)
+    except urllib.error.HTTPError as err:
+        if err.code == 429 or err.code >= 500:
+            return None  # busy or out of quota today: unknown, test again next run
         return False
+    except Exception:
+        return None
 
 
 def add_more_models(key):
