@@ -40,7 +40,8 @@ code { background: var(--line); padding: 1px 5px; border-radius: 6px; }
 .brand { color: #fff; text-decoration: none; display: flex; align-items: baseline; gap: 8px; }
 .brand-ar { font-family: var(--ar-font); font-size: 1.5rem; font-weight: 700; color: var(--gold); }
 .brand-en { font-weight: 700; letter-spacing: .5px; }
-.stats { display: flex; gap: 14px; font-weight: 600; }
+.stats { display: flex; gap: 14px; font-weight: 600; color: #fff; text-decoration: none; padding: 4px 10px; margin-right: -10px; border-radius: 99px; }
+.stats:active { background: rgba(255,255,255,.15); }
 
 main { max-width: 820px; margin: 0 auto; padding: 18px 16px 30px; outline: none; }
 
