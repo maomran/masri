@@ -155,6 +155,10 @@
   "at": 1796837475,
   "speaks": false
  },
+ "gemini-transcribe-1": {
+  "at": 1796944090,
+  "speaks": false
+ },
  "gemma-4-26b-a4b-it": {
   "at": 1796837337,
   "speaks": false
