@@ -111,6 +111,10 @@
   "at": 1797455686,
   "speaks": false
  },
+ "gemini-4-helium": {
+  "at": 1797631915,
+  "speaks": false
+ },
  "gemini-4-hydrogen": {
   "at": 1797455687,
   "speaks": false
@@ -125,6 +129,10 @@
  },
  "gemini-flash-lite-latest": {
   "at": 1797455684,
+  "speaks": false
+ },
+ "gemini-helium": {
+  "at": 1797631915,
   "speaks": false
  },
  "gemini-live-1": {
